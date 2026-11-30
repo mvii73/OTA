@@ -146,7 +146,9 @@
     // opis pod temperatura: "temperatura zadana: 20,0 °C (-0,5)" (w nawiasie temperatura minus zadana)
     function targetLine(r) {
         var d = r.temp == null || r.target == null ? null : Math.round((r.temp - r.target) * 10) / 10;
-        return "temperatura zadana: " + fmt(r.target, 1, " °C") + (d == null ? "" : " (" + (d > 0 ? "+" : "") + fmt(d, 1) + ")");
+        return "temperatura zadana: " + fmt(r.target, 1, " °C") + (d == null ? "" : " (" + (d > 0 ? "+" : "") + fmt(d, 1) + ")") +
+            // tryb Away - grzanie tania energia do harmonogramu (ems/cheap_heat.py)
+            (r.charge_to != null ? ", tania energia do " + fmt(r.charge_to, 1, " °C") : "");
     }
 
     // drugi pomiar temperatury (glowny jest w wierszu temperatury): przy temperaturze z czujnika
@@ -242,9 +244,22 @@
             setpoint: sp ? fmt(sp.c, 1, " °C") : null,
             ch: actionState(g.ch_action),
             dhw: actionState(g.dhw_action),
-            range: g.ch_min_c != null && g.ch_max_c != null ? fmt(g.ch_min_c, 0) + "–" + fmt(g.ch_max_c, 0) + " °C" : null,
+            // gorna granica: mniejsza z zakresu trybu i limitu Boiler max sterownika
+            range: g.ch_min_c != null && g.ch_max_c != null ? fmt(g.ch_min_c, 0) + "–" +
+                fmt(g.boiler_max_c != null ? Math.min(g.ch_max_c, g.boiler_max_c) : g.ch_max_c, 0) + " °C" : null,
+            // EMS zada wiecej niz limit sterownika (ostrzezenie w stopce kafla)
+            limited: g.limited ? "EMS żąda " + fmt(g.limited[0], 1, " °C") + ", limit DIYLESS (Boiler max) " + fmt(g.limited[1], 0, " °C") +
+                (g.boiler_upper_c ? ", kocioł do " + fmt(g.boiler_upper_c, 0, " °C") : "") : null,
             sensor: gatewaySensor(g)
         };
+    }
+
+    function cheapText(c) {
+        if (!c || !c.active) { return null; }
+        var rooms = (c.rooms || []).map(function (r) { return r.name + " do " + fmt(r.to, 1, " °C"); });
+        if (c.charging) { return "Tryb Away, tania energia: grzeje do harmonogramu (" + rooms.join(", ") + ") - " + c.text; }
+        if (c.allowed) { return "Tryb Away, tania energia: " + c.text + " - pomieszczenia nagrzane do harmonogramu"; }
+        return "Tryb Away, tania energia: " + c.text + " - grzeje kocioł, dogrzewacz czeka";
     }
 
     function heatingModel(d) {
@@ -279,6 +294,8 @@
 
         return {
             gateway: gatewayModel(d.gateway),
+            // grzanie tania energia (ems/cheap_heat.py): opis w stopce dogrzewacza
+            cheap: cheapText(d.cheap),
             hasBoiler: !!d.gas_configured,
             hasHeater: !!d.heater_configured,
             hot: !!boiler.on || !!heater.on,
@@ -478,8 +495,9 @@
                 rows: (g.setpointLabel ? kv(g.setpointLabel, g.setpoint) : "") +
                     (g.ch ? kv("Status CO", g.ch.text, g.ch.color) : "") +
                     (g.dhw ? kv("Status CWU", g.dhw.text, g.dhw.color) : "") +
-                    (g.range ? kv("Zakres zasilania", g.range) : "") +
-                    (g.sensor ? kv("Czujnik", g.sensor.text, g.sensor.ok ? COLOR.green : COLOR.red) : "")
+                    (g.range ? kv("Zakres zasilania", g.range, g.limited ? COLOR.red : null) : "") +
+                    (g.sensor ? kv("Czujnik", g.sensor.text, g.sensor.ok ? COLOR.green : COLOR.red) : ""),
+                foot: g.limited ? foot(g.limited, COLOR.red) : ""
             });
         }
 
@@ -488,7 +506,8 @@
             attrs: " data-source=\"heater\"", title: m.heater.name, badge: badge(m.heater.state),
             rows: kv("Energia", m.heater.draw) + kv("Zasilanie", m.heater.supply) + kv("Powrót", m.heater.ret),
             img: sourceImg("/img/heater.png", "hh-heater-img", heaterOn, 43, 110),
-            foot: m.heater.blocked ? foot(m.heater.line1, COLOR.yellow) : ""
+            foot: m.heater.blocked ? foot(m.heater.line1, COLOR.yellow)
+                : m.cheap ? foot(m.cheap, COLOR.green) : ""
         });
         html += sourceTile({
             cls: "hh-pump-tile", accent: accent(m.pump.state), title: "Pompa dogrzewacza", badge: badge(m.pump.state),
@@ -680,19 +699,32 @@
             "<button type=\"button\" class=\"hh-btn\" data-act=\"close\">Zamknij</button></div>");
     }
 
+    // pomieszczenia w trybie Away (ems/away.py::plan()): zadana teraz (os czasu) i start nagrzewania
+    function awayRoomsHtml(rooms) {
+        if (!rooms || !rooms.length) { return ""; }
+        return "<ul class=\"hh-away-rooms\">" + rooms.map(function (r) {
+            var at = String(r.return_local || "").slice(5).replace("-", ".").replace(" ", ", ");
+            return "<li><b>" + esc(r.name) + "</b> " + (r.returning ? "nagrzewa się od " : "zadana " + fmt(r.setpoint, 1, " °C") + ", nagrzewanie ok. ") +
+                esc(at) + " <span class=\"hh-muted\">(" + (r.temp != null ? fmt(r.temp, 1, " °C") : "brak odczytu") + " → " +
+                fmt(r.target, 1, " °C") + (r.learned ? "" : ", model domyślny") + ")</span></li>";
+        }).join("") + "</ul>";
+    }
+
     // tryb Away (ems/away.py): wlaczony - biezace wartosci, wylaczony - domyslne z konfiguracji
-    // (temperatura, koniec = teraz + czas trwania); krok +/- z konfiguracji
+    // (prog, koniec = teraz + czas trwania); krok +/- z konfiguracji
     function awayPopup(a) {
         var def = a.defaults || {}, on = !!a.active;
         var temp = on ? a.temp : def.temp, until = (on ? a.until_local : def.until_local) || "";
         var step = def.step || 0.5;
         var info = on
-            ? "Włączony do <b>" + esc(a.until_local) + "</b>. " + (a.phase === "return"
-                ? "Pomieszczenia już wracają do harmonogramu (od " + esc(a.return_local) + ")."
-                : "Powrót do harmonogramu od " + esc(a.return_local) + ".")
-            : "Wszystkie pomieszczenia dostaną jedną stałą temperaturę do wybranego końca; " +
-              (def.return_h ? fmt(def.return_h, 1, " h") + " przed końcem wracają do harmonogramu." : "o godzinie końca wracają do harmonogramu.");
-        openPopup("<h3>Tryb Away</h3><p class=\"hh-muted\">" + info + "</p>" +
+            ? "Włączony do <b>" + esc(a.until_local) + "</b>. Pomieszczenia stygną, a nagrzewanie zaczyna się wg prognozy i ich modelu " +
+              "(grzałka zasobnika od " + esc(a.return_local) + "):" + awayRoomsHtml(a.rooms)
+            : "Pomieszczenia stygną bez grzania tak długo, jak się da - nie niżej niż podana temperatura. Sterownik liczy od końca wstecz, " +
+              "godzina po godzinie z prognozy pogody, kiedy każde musi zacząć się nagrzewać, żeby na koniec mieć zadaną z harmonogramu " +
+              "(na zasilaniu z krzywej - kocioł kondensuje). W taniej strefie prądu dogrzewacz grzeje do harmonogramu. " +
+              "<a href=\"/report/away-plan\">Symulacja trybu Away</a>";
+        openPopup("<h3>Tryb Away</h3><div class=\"hh-muted\">" + info + "</div>" +
+            "<p class=\"hh-muted\" style=\"margin-bottom:4px\">Najniższa temperatura</p>" +
             "<div class=\"hh-stepper\"><button type=\"button\" class=\"hh-btn\" data-step=\"-" + step + "\">−</button>" +
             "<span id=\"hh-set\" data-v=\"" + temp + "\" data-min=\"" + (def.min || 5) + "\" data-max=\"" + (def.max || 25) + "\">" + fmt(temp, 1, " °C") + "</span>" +
             "<button type=\"button\" class=\"hh-btn\" data-step=\"" + step + "\">+</button></div>" +
