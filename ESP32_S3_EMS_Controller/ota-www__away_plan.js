@@ -1,8 +1,8 @@
-// Symulacja trybu Away (www/away_plan.py): GET /heating/away-plan - wartosci domyslne, POST {"start",
-// "end", "floor"} - os czasu godzina po godzinie (ems/away_plan.py), POST {"action": "learn"} -
+// Symulacja ogrzewania (www/away_plan.py): GET /heating/away-plan - wartosci domyslne, POST {"start",
+// "end", "away"} - tryb Away albo harmonogram planowany od konca, os czasu godzina po godzinie (ems/away_plan.py), POST {"action": "learn"} -
 // stygniecie pomieszczen z archiwum wykresow. Wykres temperatur (najnizsza wymagana, przebieg, bez
 // trybu Away, na zewnatrz; tlo - tania strefa), wykres ciepla (slupki: gaz, prad droga, prad tania
-// strefa), tabela godzinowa.
+// strefa; linia - najwiecej ciepla z grzejnikow wg modelu), wykres zadanej zasilania, tabela godzinowa.
 (function () {
 
     var W = 760, H = 240, PAD_L = 36, PAD_R = 10, PAD_T = 10, PAD_B = 24;
@@ -94,6 +94,9 @@
         return "<span style=\"white-space:nowrap; margin-right:14px\">" + mark + esc(text) + "</span>";
     }
 
+    // porownanie: tryb Away -> harmonogram (planowany od konca), harmonogram -> obecne sterowanie
+    function baseLabel() { return data.away ? "harmonogram (bez trybu Away)" : "obecne sterowanie (zadana skokiem)"; }
+
     function renderTempChart() {
         var rows = data.rows, n = rows.length, all = data.room_view < 0;
         var pw = W - PAD_L - PAD_R, ph = H - PAD_T - PAD_B;
@@ -136,21 +139,21 @@
             var t = temps(r);
             svg += "<rect x=\"" + x(i) + "\" y=\"" + PAD_T + "\" width=\"" + (pw / n) + "\" height=\"" + ph + "\" fill=\"transparent\"><title>" +
                 esc(r.t) + "\ntemperatura " + fmt(t.temp, 1) + " °C\nnajniższa wymagana " + fmt(t.req, 1) + " °C" +
-                (all ? "\nbez trybu Away " + fmt(r.base_temp, 1) + " °C" : "") + "\nna zewnątrz " + fmt(r.out, 1) + " °C" +
+                (all ? "\n" + baseLabel() + " " + fmt(r.base_temp, 1) + " °C" : "") + "\nna zewnątrz " + fmt(r.out, 1) + " °C" +
                 (r.cheap ? "\ntania strefa" : "") + "</title></rect>";
         });
 
         el("ap-temp-chart").innerHTML = svg + "</svg>";
         el("ap-temp-legend").innerHTML = legendItem(C.temp, "temperatura (przebieg)") +
             legendItem(C.req, "najniższa wymagana", "dashed") +
-            (all ? legendItem(C.base, "bez trybu Away", "dotted") : "") +
+            (all ? legendItem(C.base, baseLabel(), "dotted") : "") +
             legendItem(C.out, "na zewnątrz") + legendItem(C.cheapBg, "tania strefa (tło)", null, true);
     }
 
     function renderEnergyChart() {
         var rows = data.rows, n = rows.length;
         var pw = W - PAD_L - PAD_R, ph = H - PAD_T - PAD_B;
-        var max = Math.max.apply(null, rows.map(function (r) { return (r.gas || 0) + (r.el_high || 0) + (r.el_low || 0); }).concat([0.5]));
+        var max = Math.max.apply(null, rows.map(function (r) { return Math.max((r.gas || 0) + (r.el_high || 0) + (r.el_low || 0), r.cap || 0); }).concat([0.5]));
         max = Math.ceil(max * 1.1 * 2) / 2;
 
         function x(i) { return PAD_L + pw * i / n; }
@@ -171,15 +174,63 @@
                     "\" fill=\"" + p[1] + "\"/>";
                 base += v;
             });
+        });
+
+        // najwiecej ciepla z grzejnikow w godzinie (model: przyrost a) - schodki
+        var cap = "";
+        rows.forEach(function (r, i) {
+            if (r.cap == null) { return; }
+            cap += (cap ? " L" : "M") + x(i) + "," + y(r.cap) + " L" + x(i + 1) + "," + y(r.cap);
+        });
+        if (cap) {
+            svg += "<path d=\"" + cap + "\" fill=\"none\" stroke=\"currentColor\" stroke-opacity=\"0.55\" stroke-width=\"1.5\" stroke-dasharray=\"5 3\"/>";
+        }
+
+        rows.forEach(function (r, i) {
             svg += "<rect x=\"" + x(i) + "\" y=\"" + PAD_T + "\" width=\"" + (pw / n) + "\" height=\"" + ph + "\" fill=\"transparent\"><title>" +
                 esc(r.t) + " (" + esc(r.zone) + ")\ngaz " + fmt(r.gas, 2) + " kWh\nprąd strefa droga " + fmt(r.el_high, 2) +
                 " kWh\nprąd strefa tania " + fmt(r.el_low, 2) + " kWh" + (r.cheap_kwh ? " (ponad minimum " + fmt(r.cheap_kwh, 2) + ")" : "") +
+                "\nnajwięcej z grzejników " + fmt(r.cap, 2) + " kWh" +
                 "\nkoszt " + fmt(r.cost, 2) + " zł</title></rect>";
         });
 
         el("ap-energy-chart").innerHTML = svg + "</svg>";
         el("ap-energy-legend").innerHTML = legendItem(C.gas, "gaz (ciepło)", null, true) +
-            legendItem(C.high, "prąd - strefa droga", null, true) + legendItem(C.low, "prąd - strefa tania", null, true);
+            legendItem(C.high, "prąd - strefa droga", null, true) + legendItem(C.low, "prąd - strefa tania", null, true) +
+            legendItem("currentColor", "najwięcej z grzejników (model)", "dashed");
+    }
+
+    function sourceColor(r) {
+        return r.source === "boiler" ? C.gas : r.low ? C.low : C.high;
+    }
+
+    function renderSupplyChart() {
+        var rows = data.rows, n = rows.length;
+        var pw = W - PAD_L - PAD_R, ph = H - PAD_T - PAD_B;
+        var vals = rows.map(function (r) { return r.supply; }).filter(function (v) { return v != null; });
+        var min = vals.length ? Math.floor(Math.min.apply(null, vals) / 5) * 5 - 5 : 20;
+        var max = vals.length ? Math.ceil(Math.max.apply(null, vals) / 5) * 5 + 5 : 60;
+        max = min + Math.ceil((max - min) / 4) * 4;
+
+        function x(i) { return PAD_L + pw * i / n; }
+        function y(v) { return PAD_T + ph * (1 - (v - min) / (max - min)); }
+
+        var svg = svgOpen() + gridY(min, max, y, 0) + axisX(rows, x);
+        // odcinek na kazda godzine grzania, kolor - zrodlo (jak slupki ciepla)
+        rows.forEach(function (r, i) {
+            if (r.supply == null) { return; }
+            svg += "<line x1=\"" + x(i) + "\" x2=\"" + x(i + 1) + "\" y1=\"" + y(r.supply) + "\" y2=\"" + y(r.supply) +
+                "\" stroke=\"" + sourceColor(r) + "\" stroke-width=\"3\" stroke-linecap=\"round\"/>";
+        });
+        rows.forEach(function (r, i) {
+            svg += "<rect x=\"" + x(i) + "\" y=\"" + PAD_T + "\" width=\"" + (pw / n) + "\" height=\"" + ph + "\" fill=\"transparent\"><title>" +
+                esc(r.t) + "\n" + (r.supply == null ? "bez grzania" : "zasilanie " + fmt(r.supply, 1) + " °C (" +
+                (r.source === "boiler" ? "kocioł" : "dogrzewacz") + ")") + "\nna zewnątrz " + fmt(r.out, 1) + " °C</title></rect>";
+        });
+
+        el("ap-supply-chart").innerHTML = svg + "</svg>";
+        el("ap-supply-legend").innerHTML = legendItem(C.gas, "kocioł") + legendItem(C.high, "dogrzewacz - strefa droga") +
+            legendItem(C.low, "dogrzewacz - strefa tania");
     }
 
     // ---------- podsumowanie, pomieszczenia, tabela ----------
@@ -193,15 +244,16 @@
     function renderTotals() {
         var t = data.totals;
         el("ap-totals").innerHTML = "<div style=\"display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px\">" +
-            card("Koszt w trybie Away", fmt(data.total_cost, 2) + " zł", fmt(t.heat, 1) + " kWh ciepła") +
-            card("Bez trybu Away", fmt(t.base_cost, 2) + " zł", fmt(t.base_heat, 1) + " kWh ciepła") +
+            card(data.away ? "Koszt w trybie Away" : "Koszt - harmonogram planowany od końca", fmt(data.total_cost, 2) + " zł", fmt(t.heat, 1) + " kWh ciepła") +
+            card(data.away ? "Harmonogram (bez trybu Away)" : "Obecne sterowanie", fmt(t.base_cost, 2) + " zł", fmt(t.base_heat, 1) + " kWh ciepła") +
             card("Oszczędność", fmt(data.saving, 2) + " zł", t.base_cost > 0 ? fmt(data.saving / t.base_cost * 100, 0) + "%" : "") +
             card("Gaz", fmt(t.cost_gas, 2) + " zł", fmt(t.gas, 1) + " kWh ciepła, " + fmt(t.gas / data.efficiency, 1) + " kWh gazu") +
             card("Prąd - strefa tania", fmt(t.cost_el_low, 2) + " zł", fmt(t.el_low, 1) + " kWh, w tym ponad minimum " + fmt(t.cheap, 1)) +
             card("Prąd - strefa droga", fmt(t.cost_el_high, 2) + " zł", fmt(t.el_high, 1) + " kWh") +
             "</div><div class=\"settings-hint\">Ciepło z gazu " + fmt(data.gas_heat_price, 2) + " zł/kWh (gaz " + fmt(data.gas_price, 2) +
             " zł/kWh, sprawność " + fmt(data.efficiency * 100, 0) + "%), dogrzewacz " + fmt(data.heater_power_kw, 1) +
-            " kW, najniżej " + fmt(data.floor, 1) + " °C, nagrzane " + fmt(data.extra_h, 1) + " h przed końcem.</div>";
+            " kW" + (data.away ? ", najniżej " + fmt(data.floor, 1) + " °C (parametr trybu Away)" : "") + ", nagrzane " +
+            fmt(data.extra_h, 1) + " h przed " + (data.away ? "końcem" : "początkiem zakresu harmonogramu") + ".</div>";
     }
 
     function renderRooms() {
@@ -218,13 +270,14 @@
         var src = { boiler: "kocioł", heater: "dogrzewacz" };
         el("ap-table").innerHTML = "<table class=\"history-table\" style=\"width:100%; white-space:nowrap\"><thead><tr>" +
             "<th>Godzina</th><th>Na zewn.</th><th>Strefa</th><th>Najniższa wymagana</th><th>Temperatura</th><th>Ciepło kWh</th>" +
+            "<th>Najwięcej kWh</th><th>Zasilanie °C</th>" +
             "<th>Źródło</th><th>Gaz kWh</th><th>Prąd tania kWh</th><th>Prąd droga kWh</th><th>Ponad minimum kWh</th>" +
             "<th>Koszt zł</th><th>Bez Away kWh</th><th>Bez Away zł</th></tr></thead><tbody>" +
             data.rows.map(function (r) {
                 var t = temps(r);
                 return "<tr" + (r.cheap ? " style=\"background:rgba(22,163,74,0.07)\"" : "") + "><td>" + esc(r.t) + "</td><td title=\"" + esc(r.out_src) + "\">" +
                     fmt(r.out, 1) + "</td><td>" + esc(r.zone) + "</td><td>" + fmt(t.req, 1) + "</td><td>" + fmt(t.temp, 1) + "</td><td>" +
-                    fmt(r.heat, 2) + "</td><td>" + (src[r.source] || "-") + "</td><td>" + fmt(r.gas, 2) + "</td><td>" + fmt(r.el_low, 2) + "</td><td>" +
+                    fmt(r.heat, 2) + "</td><td>" + fmt(r.cap, 2) + "</td><td>" + fmt(r.supply, 1) + "</td><td>" + (src[r.source] || "-") + "</td><td>" + fmt(r.gas, 2) + "</td><td>" + fmt(r.el_low, 2) + "</td><td>" +
                     fmt(r.el_high, 2) + "</td><td>" + fmt(r.cheap_kwh, 2) + "</td><td>" + fmt(r.cost, 2) + "</td><td>" + fmt(r.base_heat, 2) +
                     "</td><td>" + fmt(r.base_cost, 2) + "</td></tr>";
             }).join("") + "</tbody></table>";
@@ -260,12 +313,13 @@
         renderTotals();
         renderRooms();
         renderEnergyChart();
+        renderSupplyChart();
         renderView();
     }
 
     function run() {
         message("Liczenie…");
-        api({ start: getDT("ap-start"), end: getDT("ap-end"), floor: Number(el("ap-floor").value) })
+        api({ start: getDT("ap-start"), end: getDT("ap-end"), away: el("ap-away").checked })
             .then(function (d) {
                 if (!d || d.error) { message(ERRORS[d && d.error] || "Błąd: " + (d && d.error), true); return; }
                 message("");
@@ -289,7 +343,7 @@
     api().then(function (d) {
         setDT("ap-start", d.start);
         setDT("ap-end", d.end);
-        el("ap-floor").value = d.floor;
+        el("ap-away").checked = !!d.away;
     }).catch(function () { message("Brak odpowiedzi kontrolera.", true); });
 
     el("ap-run").addEventListener("click", run);

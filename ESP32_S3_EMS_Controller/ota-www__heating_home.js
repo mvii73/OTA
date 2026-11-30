@@ -722,7 +722,7 @@
             : "Pomieszczenia stygną bez grzania tak długo, jak się da - nie niżej niż podana temperatura. Sterownik liczy od końca wstecz, " +
               "godzina po godzinie z prognozy pogody, kiedy każde musi zacząć się nagrzewać, żeby na koniec mieć zadaną z harmonogramu " +
               "(na zasilaniu z krzywej - kocioł kondensuje). W taniej strefie prądu dogrzewacz grzeje do harmonogramu. " +
-              "<a href=\"/report/away-plan\">Symulacja trybu Away</a>";
+              "<a href=\"/report/away-plan\">Symulacja ogrzewania</a>";
         openPopup("<h3>Tryb Away</h3><div class=\"hh-muted\">" + info + "</div>" +
             "<p class=\"hh-muted\" style=\"margin-bottom:4px\">Najniższa temperatura</p>" +
             "<div class=\"hh-stepper\"><button type=\"button\" class=\"hh-btn\" data-step=\"-" + step + "\">−</button>" +
