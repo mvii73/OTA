@@ -393,11 +393,37 @@
 
                 loaded = room;
                 fill(room);
-            });
+            }).then(loadLosses);
 
         }).catch(function () {
             setStatus("Błąd wczytywania danych.", true);
         });
+
+        // szacunek strat pomieszczenia (ems/room_losses.py) - tylko podglad, po wczytaniu formularza
+        function loadLosses() {
+            return api("/heating/losses?days=2").then(function (d) {
+                var n = (d && d.now) || {};
+                var r = (n.rooms || []).filter(function (x) { return x.id === editId; })[0];
+                if (!r) { return; }
+                function f(v, digits, unit) { return v == null ? "–" : Number(v).toFixed(digits).replace(".", ",") + (unit || ""); }
+                var days = (d.days || []).map(function (day) {
+                    var x = (day.rooms || []).filter(function (q) { return q.id === editId; })[0];
+                    var label = day.today ? "Dziś (do teraz)" : String(day.date || "").slice(5).split("-").reverse().join(".");
+                    return label + ": <b>" + (x && x.kwh != null ? f(x.kwh, 1, " kWh") : "–") + "</b>" +
+                        (x && x.temp_avg != null ? " przy średnio " + f(x.temp_avg, 1, " °C") : "") +
+                        (day.outdoor_avg_c != null ? ", na zewnątrz " + f(day.outdoor_avg_c, 1, " °C") : "");
+                });
+                el("room-losses").innerHTML =
+                    "Straty pomieszczenia H: <b>" + f(r.h_w_k, 0, " W/K") + "</b> (kubatura " + f(r.volume_m3, 0, " m³") + " z " +
+                    f(n.design_load_kw, 1, " kW") + " strat obliczeniowych domu)<br>" +
+                    "Teraz: <b>" + f(r.loss_kw, 2, " kW") + "</b> przy " + (r.temp != null ? f(r.temp, 1, " °C") : "brak odczytu") +
+                    (r.temp_source && r.temp_source !== "odczyt" ? " (" + escapeHtml(r.temp_source) + ")" : "") +
+                    " i " + f(n.outdoor_c, 1, " °C") + " na zewnątrz; w zapotrzebowaniu " + f(r.demand_kw, 2, " kW") +
+                    (r.heating ? " (grzeje)" : "") + "<br>" + days.join("<br>") +
+                    "<br><a href=\"/report/room-losses\">Straty wszystkich pomieszczeń</a>";
+                el("room-losses-panel").hidden = false;
+            }).catch(function () {});
+        }
 
         return collect;
     }
