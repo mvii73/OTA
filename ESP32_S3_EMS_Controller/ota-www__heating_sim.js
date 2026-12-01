@@ -84,6 +84,7 @@
         el("hs-diyless-control").checked = !!cfg.diyless_control;
         el("hs-heater-water-interlock").checked = !!cfg.heater_water_interlock;
         el("hs-heater-control").checked = !!cfg.heater_control;
+        el("hs-schedule-plan").checked = !!cfg.schedule_plan;
         el("hs-strategy").value = cfg.strategy || "heater_first";
         el("hs-load-source").value = cfg.load_source || "kw";
         el("hs-outdoor-source").value = cfg.outdoor_source || "meteo";
@@ -178,6 +179,7 @@
             diyless_control: el("hs-diyless-control").checked,
             heater_water_interlock: el("hs-heater-water-interlock").checked,
             heater_control: el("hs-heater-control").checked,
+            schedule_plan: el("hs-schedule-plan").checked,
             strategy: el("hs-strategy").value,
             load_source: el("hs-load-source").value
         };
