@@ -697,6 +697,13 @@ def tick():
         except Exception as e:
             print("[TICK AWAY FORECAST ERROR]", e)
 
+        # nauka modelu pomieszczen z archiwum wykresow - raz na dobe (ems/room_learn.py)
+        try:
+            import ems.room_learn as room_learn
+            room_learn.maybe_run()
+        except Exception as e:
+            print("[TICK ROOM LEARN ERROR]", e)
+
         last_outdoor_temp = now
         return
 

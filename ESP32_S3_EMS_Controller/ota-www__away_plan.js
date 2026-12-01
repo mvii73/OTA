@@ -6,7 +6,7 @@
 (function () {
 
     var W = 760, H = 240, PAD_L = 36, PAD_R = 10, PAD_T = 10, PAD_B = 24;
-    var C = { temp: "#ea580c", req: "#2563eb", base: "#64748b", out: "#0891b2",
+    var C = { temp: "#ea580c", req: "#2563eb", base: "#64748b", out: "#0891b2", act: "#7c3aed",
               gas: "#ea580c", high: "#2563eb", low: "#16a34a", cheapBg: "#16a34a" };
 
     var data = null;
@@ -84,7 +84,7 @@
 
     function temps(r) {
         var i = roomIndex();
-        return i < 0 ? { req: r.req, temp: r.temp } : { req: r.rooms[i][0], temp: r.rooms[i][1] };
+        return i < 0 ? { req: r.req, temp: r.temp, act: r.act_temp } : { req: r.rooms[i][0], temp: r.rooms[i][1], act: r.rooms[i][2] };
     }
 
     function legendItem(color, text, dash, box) {
@@ -101,7 +101,7 @@
         var rows = data.rows, n = rows.length, all = data.room_view < 0;
         var pw = W - PAD_L - PAD_R, ph = H - PAD_T - PAD_B;
         var vals = [];
-        rows.forEach(function (r) { var t = temps(r); vals.push(t.req, t.temp, r.out); if (all) { vals.push(r.base_temp); } });
+        rows.forEach(function (r) { var t = temps(r); vals.push(t.req, t.temp, r.out, t.act); if (all) { vals.push(r.base_temp); } });
         vals = vals.filter(function (v) { return v != null; });
         var min = Math.floor(Math.min.apply(null, vals) - 1), max = Math.ceil(Math.max.apply(null, vals) + 1);
         // 4 przedzialy po pelnych stopniach
@@ -133,13 +133,16 @@
         if (all) { svg += line(function (r) { return r.base_temp; }, C.base, "2 3", 1.5); }
         svg += line(function (r) { return temps(r).req; }, C.req, "6 4");
         svg += line(function (r) { return temps(r).temp; }, C.temp);
+        var hasAct = rows.some(function (r) { return temps(r).act != null; });
+        if (hasAct) { svg += line(function (r) { return temps(r).act; }, C.act, null, 2); }
 
         // podpowiedz - pas na kazda godzine
         rows.forEach(function (r, i) {
             var t = temps(r);
             svg += "<rect x=\"" + x(i) + "\" y=\"" + PAD_T + "\" width=\"" + (pw / n) + "\" height=\"" + ph + "\" fill=\"transparent\"><title>" +
                 esc(r.t) + "\ntemperatura " + fmt(t.temp, 1) + " °C\nnajniższa wymagana " + fmt(t.req, 1) + " °C" +
-                (all ? "\n" + baseLabel() + " " + fmt(r.base_temp, 1) + " °C" : "") + "\nna zewnątrz " + fmt(r.out, 1) + " °C" +
+                (all ? "\n" + baseLabel() + " " + fmt(r.base_temp, 1) + " °C" : "") +
+                (t.act != null ? "\nrzeczywista " + fmt(t.act, 1) + " °C" : "") + "\nna zewnątrz " + fmt(r.out, 1) + " °C" +
                 (r.cheap ? "\ntania strefa" : "") + "</title></rect>";
         });
 
@@ -147,6 +150,7 @@
         el("ap-temp-legend").innerHTML = legendItem(C.temp, "temperatura (przebieg)") +
             legendItem(C.req, "najniższa wymagana", "dashed") +
             (all ? legendItem(C.base, baseLabel(), "dotted") : "") +
+            (hasAct ? legendItem(C.act, "rzeczywista (archiwum)") : "") +
             legendItem(C.out, "na zewnątrz") + legendItem(C.cheapBg, "tania strefa (tło)", null, true);
     }
 
@@ -256,12 +260,66 @@
             fmt(data.extra_h, 1) + " h przed " + (data.away ? "końcem" : "początkiem zakresu harmonogramu") + ".</div>";
     }
 
+    // ---------- nauka modelu: kafel ----------
+
+    function renderLearn(st) {
+        var host = el("ap-learn-tile");
+        if (!st) { host.innerHTML = ""; return; }
+        var reasons = st.reasons || [], rooms = st.rooms || [];
+        var on = rooms.filter(function (r) { return r.tau_on || r.k_on; }).length;
+        var when = st.at ? "Ostatnie przeliczenie " + esc(st.at) + ", archiwum " + (st.days || 0) + " dni (z danymi o wołaniu o grzanie: " +
+            (st.call_days || 0) + ")." : "";
+        if (!reasons.length) {
+            host.innerHTML = "<section class=\"info-banner info-banner-success\"><div class=\"info-banner-icon\">✓</div><div>" +
+                "<strong>Nauka modelu pomieszczeń działa</strong><p>Stygnięcie i nagrzewanie wszystkich pomieszczeń z archiwum. " + when + "</p></div></section>";
+            return;
+        }
+        var title = !st.ts ? "Nauka modelu pomieszczeń jeszcze nie działa" : on ? "Nauka modelu pomieszczeń działa częściowo" :
+            "Nauka modelu pomieszczeń nie działa";
+        host.innerHTML = "<section class=\"sensor-offline\" role=\"alert\"><div class=\"sensor-offline-icon\">!</div>" +
+            "<div class=\"notification-body\"><strong>" + title + "</strong><p>" + reasons.map(esc).join("<br>") +
+            (when ? "<br>" + when : "") + " Do tego czasu model używa dotychczasowych wartości.</p></div></section>";
+    }
+
+    // ---------- plan a realizacja ----------
+
+    function renderReal() {
+        var real = data.realized || {}, rooms = real.rooms || [], days = real.days || [];
+        el("ap-real-panel").hidden = !rooms.length && !days.length;
+        if (!rooms.length && !days.length) { return; }
+        var html = "<div class=\"settings-hint\" style=\"margin-bottom:8px\">Minione godziny okresu: archiwum wobec modelu - " +
+            esc(real.model) + ".</div>";
+        if (rooms.length) {
+            html += "<table class=\"history-table\" style=\"width:100%; white-space:nowrap\"><thead><tr><th>Pomieszczenie</th><th>Godzin</th>" +
+                "<th>Rzeczywista śr.</th><th>Model śr.</th><th>Przesunięcie</th><th>Średni błąd</th><th>Poniżej zadanej</th></tr></thead><tbody>" +
+                rooms.map(function (r) {
+                    return "<tr><td>" + esc(r.name) + "</td><td>" + r.hours + "</td><td>" + fmt(r.act, 1) + " °C</td><td>" + fmt(r.model, 1) +
+                        " °C</td><td>" + (r.bias > 0 ? "+" : "") + fmt(r.bias, 1) + " °C</td><td>" + fmt(r.mae, 1) + " °C</td><td>" +
+                        r.below_h + " h</td></tr>";
+                }).join("") + "</tbody></table>";
+        }
+        if (days.length) {
+            html += "<table class=\"history-table\" style=\"width:100%; white-space:nowrap; margin-top:12px\"><thead><tr><th>Doba</th>" +
+                "<th>Dostarczone</th><th>w tym gaz</th><th>w tym dogrzewacz</th><th>Model (" + esc(real.model) + ")</th>" +
+                "<th>Dostarczone / model</th>" + (data.away ? "" : "<th>Plan od końca</th>") + "</tr></thead><tbody>" +
+                days.map(function (d) {
+                    var label = d.date.slice(5).split("-").reverse().join(".");
+                    return "<tr><td>" + esc(label) + "</td><td>" + fmt(d.act_kwh, 1) + " kWh</td><td>" + fmt(d.act_gas, 1) + "</td><td>" +
+                        fmt(d.act_heater, 1) + "</td><td>" + fmt(d.model_kwh, 1) + " kWh</td><td>" +
+                        (d.act_kwh != null && d.model_kwh > 0 ? fmt(d.act_kwh / d.model_kwh * 100, 0) + " %" : "--") + "</td>" +
+                        (data.away ? "" : "<td>" + fmt(d.plan_kwh, 1) + " kWh</td>") + "</tr>";
+                }).join("") + "</tbody></table>";
+        }
+        el("ap-real").innerHTML = html;
+    }
+
     function renderRooms() {
         el("ap-rooms").innerHTML = "<table class=\"history-table\" style=\"width:100%\"><thead><tr><th>Pomieszczenie</th>" +
             "<th>Stygnięcie τ</th><th>Grzejniki a</th><th>Straty H</th><th>Pojemność C</th><th>Na start</th><th>Na koniec</th></tr></thead><tbody>" +
             data.rooms.map(function (r) {
                 return "<tr><td>" + esc(r.name) + "</td><td>" + fmt(r.tau_h, 0) + " h" + (r.tau_learned ? "" : " (domyślne)") + "</td><td>" +
-                    fmt(r.a, 2) + " °C/h" + (r.a_learned ? "" : " (domyślne)") + "</td><td>" + fmt(r.weight_kw_k * 1000, 0) + " W/K</td><td>" +
+                    fmt(r.a, 2) + " °C/h" + (r.k ? " (z nauki, k " + fmt(r.k * 1000, 1) + "‰/K)" : r.a_learned ? "" : " (domyślne)") +
+                    "</td><td>" + fmt(r.weight_kw_k * 1000, 0) + " W/K</td><td>" +
                     fmt(r.c_kwh_k, 1) + " kWh/K</td><td>" + fmt(r.start_temp, 1) + " °C</td><td>" + fmt(r.end_target, 1) + " °C</td></tr>";
             }).join("") + "</tbody></table>";
     }
@@ -295,7 +353,7 @@
         for (var i = 0; i < c.t.length; i++) {
             var r = {};
             Object.keys(c).forEach(function (k) { r[k] = c[k][i]; });
-            r.rooms = d.rooms.map(function (_room, k) { return [d.room_req[k][i], d.room_temp[k][i]]; });
+            r.rooms = d.rooms.map(function (_room, k) { return [d.room_req[k][i], d.room_temp[k][i], (d.room_act || [])[k] ? d.room_act[k][i] : null]; });
             rows.push(r);
         }
         return rows;
@@ -310,6 +368,8 @@
         }).join("");
         if (keep !== "" && Number(keep) < d.rooms.length) { sel.value = keep; }
         ["ap-result", "ap-rooms-panel", "ap-table-panel"].forEach(function (id) { el(id).hidden = false; });
+        renderLearn(d.learn);
+        renderReal();
         renderTotals();
         renderRooms();
         renderEnergyChart();
@@ -329,12 +389,12 @@
     }
 
     function learn() {
-        message("Analiza archiwum wykresów…");
+        message("Nauka z archiwum wykresów…");
         api({ action: "learn" })
             .then(function (d) {
                 if (!d || d.error) { message("Błąd: " + (d && d.error), true); return; }
-                var rooms = (d.rooms || []).map(function (r) { return r.name + " " + fmt(r.tau_h, 0) + " h (" + r.n + ")"; });
-                message(rooms.length ? "Stygnięcie τ z " + d.days.length + " dni: " + rooms.join(", ") : "Brak okresów bez grzania od 3 h w archiwum.");
+                message("");
+                renderLearn(d);
                 if (data) { run(); }
             })
             .catch(function () { message("Brak odpowiedzi kontrolera.", true); });
@@ -344,6 +404,7 @@
         setDT("ap-start", d.start);
         setDT("ap-end", d.end);
         el("ap-away").checked = !!d.away;
+        renderLearn(d.learn);
     }).catch(function () { message("Brak odpowiedzi kontrolera.", true); });
 
     el("ap-run").addEventListener("click", run);
