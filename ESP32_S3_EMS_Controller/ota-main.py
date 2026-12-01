@@ -807,12 +807,13 @@ def tick():
 
     # CACHE POGODY dla panelu (GET /cache/weather, /cache/forecast) -
     # Open-Meteo raz na interwal, panel czyta z RAM sterownika
-    if now - last_weather_cache > getattr(config, "WEATHER_CACHE_INTERVAL_S", 3600):
+    import services.weather_cache as weather_cache
+
+    if now - last_weather_cache > getattr(config, "WEATHER_CACHE_INTERVAL_S", 3600) or weather_cache.take_stale():
 
         oled_status.step("Pogoda", "NET")
 
         try:
-            import services.weather_cache as weather_cache
             weather_cache.refresh()
         except Exception as e:
             print("[TICK WEATHER CACHE ERROR]", e)
