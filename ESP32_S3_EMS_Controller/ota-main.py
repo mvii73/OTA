@@ -686,12 +686,14 @@ def tick():
         except Exception as e:
             print("[TICK OUTDOOR TEMP ERROR]", e)
 
-        # prognoza godzinowa na 7 dni dla osi czasu trybu Away (ems/away_plan.py) - tylko w trybie Away
+        # tryb Away (ems/away_plan.py): prognoza dni do konca nieobecnosci - dalej niz prognoza PV
+        # (services/meteo_service.py::ensure_days(), naslonecznienie i temperatura, cache 1 h)
         try:
             import ems.away as away
-            if away.status()["active"]:
+            st = away.status()
+            if st["active"]:
                 import ems.heating_plan as heating_plan
-                heating_plan._fetch_forecast()
+                heating_plan.ensure_forecast(st["until_local"][:10])
         except Exception as e:
             print("[TICK AWAY FORECAST ERROR]", e)
 
