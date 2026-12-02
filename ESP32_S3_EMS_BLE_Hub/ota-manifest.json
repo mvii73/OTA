@@ -1,1 +1,1 @@
-{"version":"v1.3.0","commit":"6d527eef49b817cadb24eea7abc2fdb36d77e2e3","project":"ble_hub","chip":"esp32s3","firmware":{"asset":"ota-ble_hub.bin","size":2258064,"sha256":"e1ac0ae0204fc04b0a1987605517224319c5a8f198ade5fa39650295d0bce1d3"}}
+{"version":"v1.3.1","commit":"76d88cf3451ca8f26e790fb4f4fada4a0c6d984a","project":"ble_hub","chip":"esp32s3","firmware":{"asset":"ota-ble_hub.bin","size":2261728,"sha256":"c98922885dd4900a6b802f46a7b30b8ce399adeb27a6b4bfbf664029fdd09b08"}}
