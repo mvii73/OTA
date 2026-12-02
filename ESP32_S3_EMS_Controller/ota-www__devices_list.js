@@ -230,7 +230,7 @@
         if (dev.online === false) { return { cls: "offline", text: "offline – brak odpowiedzi" }; }
 
         // po starcie kontrolera jeszcze sie nie odezwalo (online tylko z karencji)
-        if (dev.last_seen_s == null) { return { cls: "", text: "brak danych od startu kontrolera" }; }
+        if (dev.last_seen_s == null) { return { cls: "offline", text: "brak odczytu od startu kontrolera" }; }
 
         if (state.ONOFF) {
             var isOn = state.ONOFF.state === 1;
@@ -240,12 +240,13 @@
         // urzadzenia bez ONOFF (czujniki/TRV) sa bateryjne i spia miedzy raportami
         var hasState = Object.keys(state).length > 0;
 
-        return { cls: hasState ? "online" : "", text: hasState ? "raportuje" : "brak jeszcze danych" };
+        return { cls: hasState ? "online" : "offline", text: hasState ? "raportuje" : "brak odczytu" };
     }
 
     // kolorowe kolko stanu (z przodu wiersza): Zigbee wg ostatnich raportow, reszta wg cache
-    // sterownika - zielone = wlaczone/dziala, szare = wylaczone/brak danych, zolte = ostatni odczyt
-    // nieudany, dane starsze niz waznosc odczytu (do 10 min), czerwone = offline
+    // sterownika - zielone = wlaczone/dziala, szare = ODCZYTANY stan "wylaczone", zolte = ostatni
+    // odczyt nieudany, dane starsze niz waznosc odczytu (do 10 min) albo polecenie w toku,
+    // czerwone = offline / brak odczytu (takze brak odczytu stanu przelacznika)
     function stateDotHtml(id, zb) {
 
         var dot;
@@ -254,12 +255,15 @@
             dot = stateDot(zb);
         } else if (_busy[id]) {
             // polecenie w toku - ani stary, ani nowy stan, dopoki odczyt go nie potwierdzi
-            dot = { cls: "", text: "czeka na potwierdzenie stanu" };
+            dot = { cls: "warning", text: "czeka na potwierdzenie stanu" };
         } else {
             var st = _states[id];
 
-            if (!st) { dot = { cls: "", text: "brak danych" }; }
+            if (!st) { dot = { cls: "offline", text: "brak odczytu" }; }
             else if (!st.online) { dot = { cls: "offline", text: "offline" }; }
+            else if (st.switch && st.on !== true && st.on !== false) {
+                dot = { cls: "offline", text: "brak odczytu stanu" };
+            }
             else if (st.stale) {
                 dot = { cls: "warning", text: "ostatni odczyt nieudany - dane sprzed " +
                     Math.round((st.last_ok_age_s || 0) / 60) + " min" };
