@@ -256,8 +256,8 @@
             card("Prąd - strefa droga", fmt(t.cost_el_high, 2) + " zł", fmt(t.el_high, 1) + " kWh") +
             "</div><div class=\"settings-hint\">Ciepło z gazu " + fmt(data.gas_heat_price, 2) + " zł/kWh (gaz " + fmt(data.gas_price, 2) +
             " zł/kWh, sprawność " + fmt(data.efficiency * 100, 0) + "%), dogrzewacz " + fmt(data.heater_power_kw, 1) +
-            " kW" + (data.away ? ", najniżej " + fmt(data.floor, 1) + " °C (parametr trybu Away)" : "") + ", nagrzane " +
-            fmt(data.extra_h, 1) + " h przed " + (data.away ? "końcem" : "początkiem zakresu harmonogramu") + ".</div>";
+            " kW" + (data.away ? ", najniżej " + fmt(data.floor, 1) + " °C (parametr trybu Away)" : "") + ", " + (data.away ? "nagrzane " + fmt(data.extra_h, 1) + " h przed końcem"
+                : "nagrzane na początek zakresu harmonogramu (start grzania wg różnicy temperatur i tempa nagrzewania)") + ".</div>";
     }
 
     // ---------- nauka modelu: kafel ----------

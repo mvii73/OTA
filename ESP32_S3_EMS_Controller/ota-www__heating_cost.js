@@ -67,15 +67,21 @@
         }).join("");
     }
 
+    // prad CO = dogrzewacz + jego pompa obiegowa (jedna kolumna)
+    function elCo(r) {
+        return r.el_heater_kwh == null && r.el_pump_kwh == null ? null : (r.el_heater_kwh || 0) + (r.el_pump_kwh || 0);
+    }
+
+    // kolumny od CO do kosztow (bez daty i temperatury): CO (gaz, prad), CWU (gaz, prad), gaz m3,
+    // zrodlo pradu, koszt hipotetyczny, koszt rzeczywisty (ostatni)
     function cells(r, zoneCount, strong) {
-        var html = td(num(r.gas_ch_kwh, 2), true, strong) + td(num(r.gas_dhw_kwh, 2), true, strong) +
+        var html = td(num(r.gas_ch_kwh, 2), true, strong) + td(num(elCo(r), 2), true, strong) +
+            td(num(r.gas_dhw_kwh, 2), true, strong) + td(num(r.el_dhw_kwh, 2), true, strong) +
             td(num(r.gas_m3, 2), true, strong) +
-            td(num(r.el_heater_kwh, 2), true, strong) + td(num(r.el_pump_kwh, 2), true, strong) +
-            td(num(r.el_dhw_kwh, 2), true, strong) +
             td(num(r.pv_kwh, 2), true, strong) + td(num(r.bat_kwh, 2), true, strong);
         for (var i = 0; i < zoneCount; i++) { html += td(num(r.zones_kwh[i], 2), true, strong); }
-        return html + td(num(r.cost, 2), true, true) + td(num(r.cost_all_gas, 2), true, strong) +
-            td(num(r.cost_all_cheap, 2), true, strong);
+        return html + td(num(r.cost_all_gas, 2), true, strong) + td(num(r.cost_all_cheap, 2), true, strong) +
+            td(num(r.cost, 2), true, true);
     }
 
     function render(d) {
@@ -84,39 +90,38 @@
         var center = " style=\"text-align:center\"";
 
         el("hc-head").innerHTML =
-            "<tr>" + th("", false, " rowspan=\"2\"") +
-            th("Gaz (kWh)", false, " colspan=\"2\"" + center) + th("Gaz", true) +
-            th("Prąd CO (kWh)", false, " colspan=\"2\"" + center) + th("Prąd CWU (kWh)", true) +
+            "<tr>" + th("", false, " rowspan=\"2\"") + th("Temp. zewn.", true) +
+            th("CO", false, " colspan=\"2\"" + center) + th("CWU", false, " colspan=\"2\"" + center) +
+            th("Gaz", true) +
             th("Źródło prądu (kWh)", false, " colspan=\"" + (2 + zn) + "\"" + center) +
-            th("Koszt rzeczywisty (zł)", true, " rowspan=\"2\"") + th("Koszt hipotetyczny (zł)", false, " colspan=\"2\"" + center) + th("RCE max", true) + th("Temp. zewn.", true) + "</tr>" +
-            "<tr>" + th("CO", true) + th("CWU", true) + th("m³", true) +
-            th("dogrzewacz", true) + th("pompa", true) + th("zasobnik", true) +
+            th("Koszt hipotetyczny (zł)", false, " colspan=\"2\"" + center) +
+            th("Koszt rzeczywisty (zł)", true, " rowspan=\"2\"") + "</tr>" +
+            "<tr>" + th("śr. dobowa °C", true) +
+            th("Gaz (kWh)", true) + th("Prąd (kWh)", true) + th("Gaz (kWh)", true) + th("Prąd (kWh)", true) +
+            th("m³", true) +
             th("PV", true) + th("bateria", true) +
             zones.map(function (z) { return th("sieć " + esc(z.name), true); }).join("") +
-            th("całość gaz", true) + th("całość " + esc(d.cheapest_zone || "tania strefa"), true) +
-            th("PLN/kWh", true) + th("śr. dobowa °C", true) + "</tr>";
+            th("całość gaz", true) + th("całość " + esc(d.cheapest_zone || "tania strefa"), true) + "</tr>";
 
-        var anyNoSplit = false, anyNoRce = false;
+        var anyNoSplit = false;
         el("hc-days").innerHTML = d.days.map(function (r) {
             anyNoSplit = anyNoSplit || r.no_split;
-            anyNoRce = anyNoRce || !r.rce_known;
-            return "<tr>" + td(dayLabel(r.date) + (r.today ? " (dziś)" : "") + (r.no_split ? " *" : "")) + cells(r, zn) +
-                td(num(r.rce_max / 1000, 4) + (r.rce_known ? "" : " **"), true) + td(num(r.outdoor_c, 1) + (r.outdoor_src === "meteo" ? " m" : ""), true) + "</tr>";
-        }).join("") + "<tr>" + td("<b>Razem</b>") + cells(d.total, zn, true) + "<td></td>" + td(num(avgTemp(d.days), 1), true, true) + "</tr>";
+            return "<tr>" + td(dayLabel(r.date) + (r.today ? " (dziś)" : "") + (r.no_split ? " *" : "")) +
+                td(num(r.outdoor_c, 1) + (r.outdoor_src === "meteo" ? " m" : ""), true) + cells(r, zn) + "</tr>";
+        }).join("") + "<tr>" + td("<b>Razem</b>") + td(num(avgTemp(d.days), 1), true, true) + cells(d.total, zn, true) + "</tr>";
 
         var missing = [];
         if (!d.devices.heater) { missing.push("dogrzewacza (Ogrzewanie)"); }
         if (!d.devices.pump) { missing.push("pompy obiegowej (Ogrzewanie)"); }
         if (!d.devices.dhw) { missing.push("grzałki zasobnika (Podgrzewacz wody)"); }
-        el("hc-days-hint").textContent = "Gaz z pracy kotła (po korekcie). Prąd z pomiarów urządzeń; źródło w blokach strefy " +
+        el("hc-days-hint").textContent = "Gaz z pracy kotła (po korekcie). Prąd z pomiarów urządzeń - CO: dogrzewacz razem z pompą obiegową, " +
+            "CWU: grzałka zasobnika; źródło w blokach strefy " +
             "taryfy " + (d.tariff_name || "") + ": dom ma pierwszeństwo do PV i baterii, ogrzewanie dostaje ich resztę, " +
             "pozostałe z sieci. Koszt hipotetyczny: całe ciepło (gaz × sprawność " + num(d.efficiency_pct, 0) +
             "% + prąd dogrzewacza i grzałki) z gazu albo z sieci w strefie " + (d.cheapest_zone || "-") +
             "; pompa obiegowa w obu wariantach po koszcie rzeczywistym. Ceny brutto, bez opłat stałych." +
             (anyNoSplit ? " * - brak rozbicia zużycia z Deye Cloud (dzień jeszcze nieuzupełniony) - prąd liczony jak z sieci." : "") +
-            " PV i ładowanie baterii z PV nie generują kosztu (0,00). RCE max - najwyższa cena RCE doby (EMS sprzedaje w najdroższej godzinie) - " +
-            "z niej informacyjna wartość depozytu za PV zużyte na grzanie." +
-            (anyNoRce ? " ** - brak RCE dnia w pamięci cen PSE - użyte RCE max poprzedniego znanego dnia." : "") +
+            " PV i ładowanie baterii z PV nie generują kosztu (0,00)." +
             " Temp. zewn. - średnia dobowa z próbek kontrolera co 5 min (czujnik albo Open-Meteo wg ustawień ogrzewania); " +
             "m - dzień bez pełnych próbek, średnia dobowa z historii Open-Meteo. W wierszu Razem - średnia dni z odczytem." +
             (missing.length ? " Brak przypisanego urządzenia: " + missing.join(", ") + "." : "");
