@@ -92,7 +92,9 @@
         return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
     }
 
-    // sciezka z przerwami w miejscach braku odczytu
+    // sciezka schodkowa (bez interpolacji): wartosc probki trzyma sie do nastepnej probki,
+    // tam pionowy skok; przerwy w miejscach braku odczytu (ostatnia wartosc przed przerwa -
+    // pozioma do czasu nastepnej probki)
     function path(t, values, xOf, yOf) {
 
         var d = "", pen = false;
@@ -104,8 +106,14 @@
                 continue;
             }
 
-            d += (pen ? "L" : "M") + xOf(t[i]).toFixed(1) + " " + yOf(values[i]).toFixed(1);
+            var x = xOf(t[i]).toFixed(1), y = yOf(values[i]).toFixed(1);
+            d += pen ? "H" + x + "V" + y : "M" + x + " " + y;
             pen = true;
+
+            var next = values[i + 1];
+            if (i + 1 < t.length && (next === null || next === undefined)) {
+                d += "H" + xOf(t[i + 1]).toFixed(1);
+            }
         }
 
         return d;
@@ -194,6 +202,15 @@
 
     function rooms(data) { return (data && data.rooms) || []; }
 
+    // modulacja palnika tylko przy palacym sie plomieniu (0 % = kociol pracuje na minimum);
+    // przy zgaszonym / nieznanym plomieniu - przerwa w linii (takze w starszych zapisach)
+    function seriesValues(data, key) {
+        var values = data.series[key];
+        if (key !== "boiler_mod_pct" || !values) { return values; }
+        var flame = data.series.flame || [];
+        return values.map(function (v, i) { return flame[i] === true || flame[i] > 0 ? v : null; });
+    }
+
     // temperatura sterujaca pracy glowicy ("control": glowica albo czujnik w pomieszczeniu);
     // pomieszczenie bez glowicy - czujnik
     function controlTemps(room) {
@@ -234,7 +251,7 @@
 
             var item = ITEMS[key];
             if (item) {
-                add({ key: key, values: data.series[key], label: item[1], color: item[2], dashed: item[3], unit: item[4], short: item[5] });
+                add({ key: key, values: seriesValues(data, key), label: item[1], color: item[2], dashed: item[3], unit: item[4], short: item[5] });
             }
         });
 
