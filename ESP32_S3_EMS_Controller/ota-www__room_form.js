@@ -467,3 +467,170 @@
         });
     });
 })();
+
+// =========================================================
+// SYMULACJA TEMPERATURY POMIESZCZENIA (ekran Harmonogram ogrzewania): GET /rooms/<id>/forecast
+// (ems/away_plan.py::room_forecast()) - wariant od konca jak w symulacji ogrzewania, model
+// nagrzewania i wychladzania z nauki pomieszczenia; dwa warianty: obecnosc / brak obecnosci przez
+// caly czas. Zadana - schodki przerywane, temperatura - linia ciagla, pod spodem godziny grzania.
+// =========================================================
+(function () {
+
+    var box = document.getElementById("room-forecast");
+    var roomId = (document.getElementById("room-id") || {}).value;
+
+    if (!box || !roomId) {
+        return;
+    }
+
+    var W = 720, PAD_L = 34, PAD_R = 8, TOP = 10, BOTTOM = 170;
+    var VARIANTS = [
+        { key: "present", label: "obecność przez cały dzień", color: "var(--info)" },
+        { key: "absent", label: "brak obecności przez cały dzień", color: "var(--idle)" }
+    ];
+
+    function fmt(v, d) { return v === null || v === undefined ? "–" : Number(v).toFixed(d).replace(".", ","); }
+
+    function hhmm(ts) {
+        var d = new Date(ts * 1000);
+        return (d.getHours() < 10 ? "0" : "") + d.getHours() + ":00";
+    }
+
+    function draw(f, variants) {
+
+        var n = f.t.length - 1;
+        var t0 = f.t[0], t1 = f.t[n];
+        var all = [];
+        variants.forEach(function (v) { all = all.concat(f[v.key].temp, f[v.key].req); });
+        var lo = Math.floor(Math.min.apply(null, all) - 0.5), hi = Math.ceil(Math.max.apply(null, all) + 0.5);
+
+        function x(ts) { return PAD_L + (ts - t0) / (t1 - t0) * (W - PAD_L - PAD_R); }
+        function y(v) { return BOTTOM - (v - lo) / (hi - lo) * (BOTTOM - TOP); }
+
+        var H = BOTTOM + 22 + variants.length * 14;
+        var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Symulacja temperatury pomieszczenia" style="width:100%;height:auto">';
+
+        // siatka co 1 C (co 2 C przy duzym zakresie)
+        var step = hi - lo > 8 ? 2 : 1;
+        for (var g = lo; g <= hi; g += step) {
+            svg += '<line x1="' + PAD_L + '" x2="' + (W - PAD_R) + '" y1="' + y(g).toFixed(1) + '" y2="' + y(g).toFixed(1) +
+                '" stroke="currentColor" stroke-opacity="0.15"/>' +
+                '<text x="' + (PAD_L - 4) + '" y="' + (y(g) + 3).toFixed(1) + '" font-size="9" text-anchor="end" fill="currentColor">' + g + '°</text>';
+        }
+
+        // os czasu co 3 h
+        for (var i = 0; i <= n; i++) {
+            if (new Date(f.t[i] * 1000).getHours() % 3 === 0) {
+                svg += '<line x1="' + x(f.t[i]).toFixed(1) + '" x2="' + x(f.t[i]).toFixed(1) + '" y1="' + TOP + '" y2="' + BOTTOM +
+                    '" stroke="currentColor" stroke-opacity="0.08"/>' +
+                    '<text x="' + x(f.t[i]).toFixed(1) + '" y="' + (BOTTOM + 13) + '" font-size="9" text-anchor="middle" fill="currentColor">' + hhmm(f.t[i]) + '</text>';
+            }
+        }
+
+        variants.forEach(function (v, row) {
+            var s = f[v.key];
+            // zadana z harmonogramu - schodki (wartosc godziny do nastepnej), przerywana
+            var d = "";
+            for (var i = 0; i <= n; i++) {
+                d += i ? "H" + x(f.t[i]).toFixed(1) + "V" + y(s.req[i]).toFixed(1) : "M" + x(f.t[0]).toFixed(1) + " " + y(s.req[0]).toFixed(1);
+            }
+            svg += '<path d="' + d + '" fill="none" stroke="' + v.color + '" stroke-width="1.2" stroke-dasharray="5 4"/>';
+            // temperatura symulowana - wartosci na granicach godzin
+            d = "";
+            for (i = 0; i <= n; i++) { d += (i ? "L" : "M") + x(f.t[i]).toFixed(1) + " " + y(s.temp[i]).toFixed(1); }
+            svg += '<path d="' + d + '" fill="none" stroke="' + v.color + '" stroke-width="2"/>';
+            // godziny grzania
+            var by = BOTTOM + 22 + row * 14;
+            for (i = 0; i < n; i++) {
+                if (s.heat[i]) {
+                    svg += '<rect x="' + x(f.t[i]).toFixed(1) + '" y="' + by + '" width="' + Math.max(1, x(f.t[i + 1]) - x(f.t[i]) - 0.5).toFixed(1) +
+                        '" height="9" fill="' + v.color + '" fill-opacity="0.6"><title>' + hhmm(f.t[i]) + ' – grzanie (' + v.label + ')</title></rect>';
+                }
+            }
+        });
+
+        // punkty z podpowiedzia (godzina, temperatury, zadane, T zewn.)
+        for (i = 0; i <= n; i++) {
+            var tip = hhmm(f.t[i]) + " · zewn. " + fmt(f.out[i], 1) + " °C";
+            variants.forEach(function (v) {
+                tip += "\n" + v.label + ": " + fmt(f[v.key].temp[i], 1) + " °C (zadana " + fmt(f[v.key].req[i], 1) + " °C)";
+            });
+            var x0 = i ? (x(f.t[i - 1]) + x(f.t[i])) / 2 : PAD_L;
+            var x1 = i < n ? (x(f.t[i]) + x(f.t[i + 1])) / 2 : W - PAD_R;
+            svg += '<rect x="' + x0.toFixed(1) + '" y="' + TOP + '" width="' + (x1 - x0).toFixed(1) + '" height="' + (BOTTOM - TOP) +
+                '" fill="transparent"><title>' + tip + '</title></rect>';
+        }
+
+        return svg + "</svg>";
+    }
+
+    // szacowany koszt pierwszej doby: cale cieplo z gazu albo z pradu (strefy taryfy wg godziny);
+    // prad - energia (pomniejszona o depozyt) i oplaty zalezne od zuzycia; "deposit" - energia
+    // z depozytu (0 zl), w koszcie tylko oplaty zmienne
+    function costTable(f, variants, deposit) {
+        var en = function (v) { return deposit ? 0 : v; };
+        var th = function (t) { return '<th class="align-right">' + t + "</th>"; };
+        var td = function (t, b) { return '<td class="align-right">' + (b ? "<b>" + t + "</b>" : t) + "</td>"; };
+        var html = '<div class="history-measurements-wrapper" style="margin-top:12px"><table class="history-measurements">' +
+            "<thead><tr><th>Szacowany koszt – najbliższe " + f.cost_hours + " h</th>" + th("Ciepło (kWh)") +
+            th("Gaz: paliwo (kWh)") + th("Gaz (zł)") + th("Prąd: energia (zł)") + th("Prąd: opłaty (zł)") +
+            th("Prąd razem (zł)") + "</tr></thead><tbody>";
+        variants.forEach(function (v) {
+            var c = f[v.key].cost;
+            html += "<tr><td>" + v.label + "</td>" + td(fmt(c.heat_kwh, 1)) + td(fmt(c.gas_fuel_kwh, 1)) +
+                td(fmt(c.gas_cost, 2), true) + td(fmt(en(c.el_energy), 2)) + td(fmt(c.el_fees, 2)) +
+                td(fmt(en(c.el_energy) + c.el_fees, 2), true) + "</tr>";
+        });
+        html += "</tbody></table></div>";
+
+        // prad wg stref taryfy
+        html += '<div class="history-measurements-wrapper" style="margin-top:10px"><table class="history-measurements">' +
+            "<thead><tr><th>Prąd wg stref</th><th>Strefa</th>" + th("Ciepło (kWh)") + th("Energia (zł)") +
+            th("Opłaty (zł)") + th("Razem (zł)") + "</tr></thead><tbody>";
+        variants.forEach(function (v) {
+            (f[v.key].cost.el_zones || []).forEach(function (z, i) {
+                html += "<tr><td>" + (i ? "" : v.label) + "</td><td>" + z.name + "</td>" + td(fmt(z.kwh, 1)) +
+                    td(fmt(en(z.energy), 2)) + td(fmt(z.fees, 2)) + td(fmt(en(z.energy) + z.fees, 2), true) + "</tr>";
+            });
+        });
+        return html + "</tbody></table></div>" +
+            '<div class="settings-hint" style="padding-top:6px">Całe ciepło z gazu (sprawność kotła ' + fmt(f.efficiency_pct, 0) +
+            " %, " + fmt(f.gas_heat_price, 3) + " zł/kWh ciepła) albo całe z prądu (dogrzewacz, cena strefy w danej godzinie). " +
+            (deposit ? "Prąd: energia z depozytu (0 zł), w koszcie tylko opłaty zmienne – składniki strefy zależne od zużycia (dystrybucja itp.) z VAT. "
+                : "Prąd: energia – cena energii z VAT pomniejszona o depozyt (płatne " + fmt(f.grid_energy_pct, 0) +
+                  " % ceny), opłaty – składniki strefy zależne od zużycia (dystrybucja itp.) z VAT. ") +
+            "Bez opłat stałych.</div>";
+    }
+
+    fetch("/rooms/" + encodeURIComponent(roomId) + "/forecast")
+        .then(function (r) { return r.json(); })
+        .then(function (f) {
+            if (!f || f.error || !f.t) {
+                return;
+            }
+            var variants = f.has_presence ? VARIANTS : [{ key: "present", label: "harmonogram", color: "var(--info)" }];
+            box.innerHTML = draw(f, variants) +
+                '<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px;padding-top:6px">' +
+                variants.map(function (v) {
+                    return '<span><span style="display:inline-block;width:18px;height:3px;background:' + v.color +
+                        ';vertical-align:middle;margin-right:6px"></span>' + v.label + '</span>';
+                }).join("") +
+                '<span>linia ciągła – temperatura, przerywana – zadana; paski – godziny grzania</span></div>';
+            box.innerHTML += '<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:13px;color:var(--text)">' +
+                '<input type="checkbox" id="room-forecast-deposit" checked> Energia z depozytu (koszt energii 0 zł, liczą się tylko opłaty zmienne)</label>' +
+                '<div id="room-forecast-costs"></div>';
+            var costs = document.getElementById("room-forecast-costs");
+            var deposit = document.getElementById("room-forecast-deposit");
+            var renderCosts = function () { costs.innerHTML = costTable(f, variants, deposit.checked); };
+            deposit.addEventListener("change", renderCosts);
+            renderCosts();
+            document.getElementById("room-forecast-hint").textContent =
+                "Start: " + fmt(f.start_temp, 1) + " °C (" + f.start_src + "). Model pomieszczenia: wychładzanie τ = " +
+                fmt(f.tau_h, 0) + " h (" + (f.tau_learned ? "wyuczone" : "domyślne") + "), nagrzewanie ok. " +
+                fmt(f.rate_c_h, 2) + " °C/h (" + (f.rate_learned ? "wyuczone" : "domyślne") + "). " +
+                "Wariant od końca jak w Symulacji ogrzewania: grzanie zaczyna się tak, by zadana była osiągnięta na początek zakresu; " +
+                "temperatura zewnętrzna z prognozy. Bez limitu mocy źródła ciepła. Najedź na wykres, aby zobaczyć wartości godzin.";
+            document.getElementById("room-forecast-panel").hidden = false;
+        })
+        .catch(function () { /* bez symulacji - ekran harmonogramu dziala dalej */ });
+})();
