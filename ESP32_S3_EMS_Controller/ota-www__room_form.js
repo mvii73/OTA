@@ -434,6 +434,11 @@
 
     var collect = isSchedule ? scheduleScreen() : configScreen();
 
+    // niezapisany harmonogram dla symulacji temperatury (nizej, POST /rooms/<id>/forecast)
+    if (isSchedule && collect) {
+        window.roomScheduleDraft = collect;
+    }
+
     el("room-form-save").addEventListener("click", function () {
 
         if (!collect || !loaded) {
@@ -496,6 +501,23 @@
         return (d.getHours() < 10 ? "0" : "") + d.getHours() + ":00";
     }
 
+    // [wschod, zachod] slonca (unix s) doby UTC zaczynajacej sie w dayTs - wzor NOAA (dokladnosc
+    // ok. 1 min); null przy dniu/nocy polarnej
+    function sunTimes(dayTs, lat, lon) {
+        var rad = Math.PI / 180;
+        var n = dayTs / 86400 + 2440587.5 - 2451545.0 + 0.5 - lon / 360;    // dzien juliański od J2000 (poludnie lokalne)
+        var M = (357.5291 + 0.98560028 * n) % 360;
+        var C = 1.9148 * Math.sin(M * rad) + 0.02 * Math.sin(2 * M * rad) + 0.0003 * Math.sin(3 * M * rad);
+        var L = (M + C + 180 + 102.9372) % 360;
+        var transit = 2451545.0 + n + 0.0053 * Math.sin(M * rad) - 0.0069 * Math.sin(2 * L * rad);
+        var decl = Math.asin(Math.sin(L * rad) * Math.sin(23.4397 * rad));
+        var cosH = (Math.sin(-0.833 * rad) - Math.sin(lat * rad) * Math.sin(decl)) / (Math.cos(lat * rad) * Math.cos(decl));
+        if (cosH < -1 || cosH > 1) { return null; }
+        var H = Math.acos(cosH) / rad / 360;
+        var toUnix = function (jd) { return (jd - 2440587.5) * 86400; };
+        return [toUnix(transit - H), toUnix(transit + H)];
+    }
+
     function draw(f, variants) {
 
         var n = f.t.length - 1;
@@ -509,6 +531,25 @@
 
         var H = BOTTOM + 22 + variants.length * 14;
         var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Symulacja temperatury pomieszczenia" style="width:100%;height:auto">';
+
+        // noc (od zachodu do wschodu slonca) - lekko szare tlo
+        if (f.lat != null && f.lon != null) {
+            var day0 = Math.floor(t0 / 86400) * 86400;
+            var nights = [];
+            for (var dd = day0 - 86400; dd <= t1 + 86400; dd += 86400) {
+                var ss = sunTimes(dd, f.lat, f.lon);
+                if (!ss) { continue; }
+                var nx = sunTimes(dd + 86400, f.lat, f.lon);
+                if (nx) { nights.push([ss[1], nx[0]]); }
+            }
+            nights.forEach(function (nt) {
+                var a = Math.max(nt[0], t0), b = Math.min(nt[1], t1);
+                if (b > a) {
+                    svg += '<rect x="' + x(a).toFixed(1) + '" y="' + TOP + '" width="' + (x(b) - x(a)).toFixed(1) +
+                        '" height="' + (BOTTOM - TOP) + '" fill="currentColor" fill-opacity="0.07"/>';
+                }
+            });
+        }
 
         // siatka co 1 C (co 2 C przy duzym zakresie)
         var step = hi - lo > 8 ? 2 : 1;
@@ -565,7 +606,7 @@
     }
 
     // szacowany koszt pierwszej doby: cale cieplo z gazu albo z pradu (strefy taryfy wg godziny);
-    // prad - energia (pomniejszona o depozyt) i oplaty zalezne od zuzycia; "deposit" - energia
+    // prad - energia (pelna cena z VAT) i oplaty zalezne od zuzycia; "deposit" - energia
     // z depozytu (0 zl), w koszcie tylko oplaty zmienne
     function costTable(f, variants, deposit) {
         var en = function (v) { return deposit ? 0 : v; };
@@ -597,40 +638,110 @@
             '<div class="settings-hint" style="padding-top:6px">Całe ciepło z gazu (sprawność kotła ' + fmt(f.efficiency_pct, 0) +
             " %, " + fmt(f.gas_heat_price, 3) + " zł/kWh ciepła) albo całe z prądu (dogrzewacz, cena strefy w danej godzinie). " +
             (deposit ? "Prąd: energia z depozytu (0 zł), w koszcie tylko opłaty zmienne – składniki strefy zależne od zużycia (dystrybucja itp.) z VAT. "
-                : "Prąd: energia – cena energii z VAT pomniejszona o depozyt (płatne " + fmt(f.grid_energy_pct, 0) +
-                  " % ceny), opłaty – składniki strefy zależne od zużycia (dystrybucja itp.) z VAT. ") +
+                : "Prąd: energia – pełna cena energii strefy z VAT (bez depozytu), opłaty – składniki strefy zależne od zużycia (dystrybucja itp.) z VAT. ") +
             "Bez opłat stałych.</div>";
     }
 
-    fetch("/rooms/" + encodeURIComponent(roomId) + "/forecast")
-        .then(function (r) { return r.json(); })
-        .then(function (f) {
-            if (!f || f.error || !f.t) {
-                return;
-            }
-            var variants = f.has_presence ? VARIANTS : [{ key: "present", label: "harmonogram", color: "var(--info)" }];
-            box.innerHTML = draw(f, variants) +
-                '<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px;padding-top:6px">' +
-                variants.map(function (v) {
-                    return '<span><span style="display:inline-block;width:18px;height:3px;background:' + v.color +
-                        ';vertical-align:middle;margin-right:6px"></span>' + v.label + '</span>';
-                }).join("") +
-                '<span>linia ciągła – temperatura, przerywana – zadana; paski – godziny grzania</span></div>';
-            box.innerHTML += '<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:13px;color:var(--text)">' +
-                '<input type="checkbox" id="room-forecast-deposit" checked> Energia z depozytu (koszt energii 0 zł, liczą się tylko opłaty zmienne)</label>' +
-                '<div id="room-forecast-costs"></div>';
-            var costs = document.getElementById("room-forecast-costs");
-            var deposit = document.getElementById("room-forecast-deposit");
-            var renderCosts = function () { costs.innerHTML = costTable(f, variants, deposit.checked); };
-            deposit.addEventListener("change", renderCosts);
-            renderCosts();
-            document.getElementById("room-forecast-hint").textContent =
-                "Start: " + fmt(f.start_temp, 1) + " °C (" + f.start_src + "). Model pomieszczenia: wychładzanie τ = " +
-                fmt(f.tau_h, 0) + " h (" + (f.tau_learned ? "wyuczone" : "domyślne") + "), nagrzewanie ok. " +
-                fmt(f.rate_c_h, 2) + " °C/h (" + (f.rate_learned ? "wyuczone" : "domyślne") + "). " +
-                "Wariant od końca jak w Symulacji ogrzewania: grzanie zaczyna się tak, by zadana była osiągnięta na początek zakresu; " +
-                "temperatura zewnętrzna z prognozy. Bez limitu mocy źródła ciepła. Najedź na wykres, aby zobaczyć wartości godzin.";
-            document.getElementById("room-forecast-panel").hidden = false;
-        })
-        .catch(function () { /* bez symulacji - ekran harmonogramu dziala dalej */ });
+    // stale elementy panelu - wykres, przelacznik depozytu (stan zostaje przy przeliczeniu), koszty
+    box.innerHTML =
+        '<div style="display:flex;gap:10px;align-items:center;justify-content:flex-end;font-size:12px">' +
+        '<span id="room-forecast-status"></span>' +
+        '<button type="button" id="room-forecast-recalc" class="maintenance-button maintenance-button-secondary">Przelicz</button></div>' +
+        '<div id="room-forecast-chart"></div>' +
+        '<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:13px;color:var(--text)">' +
+        '<input type="checkbox" id="room-forecast-deposit" checked> Energia z depozytu (koszt energii 0 zł, liczą się tylko opłaty zmienne)</label>' +
+        '<div id="room-forecast-costs"></div>';
+
+    var chart = document.getElementById("room-forecast-chart");
+    var costs = document.getElementById("room-forecast-costs");
+    var deposit = document.getElementById("room-forecast-deposit");
+    var status = document.getElementById("room-forecast-status");
+    var last = null;      // {f, variants} ostatniej odpowiedzi
+    var seq = 0;          // starsze odpowiedzi (przy szybkich zmianach) pomijane
+
+    function renderCosts() {
+        if (last) { costs.innerHTML = costTable(last.f, last.variants, deposit.checked); }
+    }
+
+    deposit.addEventListener("change", renderCosts);
+
+    function render(f, draft) {
+        var variants = f.has_presence ? VARIANTS : [{ key: "present", label: "harmonogram", color: "var(--info)" }];
+        last = { f: f, variants: variants };
+        chart.innerHTML = draw(f, variants) +
+            '<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px;padding-top:6px">' +
+            variants.map(function (v) {
+                return '<span><span style="display:inline-block;width:18px;height:3px;background:' + v.color +
+                    ';vertical-align:middle;margin-right:6px"></span>' + v.label + '</span>';
+            }).join("") +
+            '<span>linia ciągła – temperatura, przerywana – zadana; paski – godziny grzania</span></div>';
+        renderCosts();
+        document.getElementById("room-forecast-hint").textContent =
+            (draft ? "Symulacja harmonogramu z ekranu (jeszcze niezapisanego - zapisz, aby obowiązywał). " : "") +
+            "Start: " + fmt(f.start_temp, 1) + " °C (" + f.start_src + "). Model pomieszczenia: wychładzanie τ = " +
+            fmt(f.tau_h, 0) + " h (" + (f.tau_learned ? "wyuczone" : "domyślne") + "), nagrzewanie ok. " +
+            fmt(f.rate_c_h, 2) + " °C/h (" + (f.rate_learned ? "wyuczone" : "domyślne") + "). " +
+            "Wariant od końca jak w Symulacji ogrzewania: grzanie zaczyna się tak, by zadana była osiągnięta na początek zakresu; " +
+            "temperatura zewnętrzna z prognozy. Bez limitu mocy źródła ciepła. Zmiana harmonogramu przelicza symulację po sekundzie. " +
+            "Najedź na wykres, aby zobaczyć wartości godzin.";
+        document.getElementById("room-forecast-panel").hidden = false;
+    }
+
+    // draft - harmonogram z ekranu (window.roomScheduleDraft z ekranu harmonogramu), POST;
+    // bez niego (pierwsze wczytanie) - zapisany, GET
+    function load(draft) {
+        var my = ++seq;
+        var opts = draft ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(draft) } : {};
+        status.textContent = "Przeliczanie…";
+        fetch("/rooms/" + encodeURIComponent(roomId) + "/forecast", opts)
+            .then(function (r) { return r.json(); })
+            .then(function (f) {
+                if (my !== seq) { return; }
+                if (!f || f.error || !f.t) {
+                    status.textContent = f && f.error ? "Błąd symulacji: " + f.error : "";
+                    return;
+                }
+                status.textContent = "";
+                render(f, draft);
+            })
+            .catch(function () {
+                if (my === seq) { status.textContent = "Błąd przeliczania"; }
+            });
+    }
+
+    function recalc() {
+        load(window.roomScheduleDraft ? window.roomScheduleDraft() : null);
+    }
+
+    // przeliczenie sekunde po ostatniej zmianie harmonogramu (dni, godziny, temperatury, obecnosc,
+    // dodanie/usuniecie zakresu)
+    var timer = null;
+    function schedule() {
+        clearTimeout(timer);
+        status.textContent = "Zmiana – przeliczenie za chwilę…";
+        timer = setTimeout(recalc, 1000);
+    }
+
+    var form = document.getElementById("schedule-list");
+    var defaultTemp = document.getElementById("room-default-temp");
+    [form, defaultTemp].forEach(function (node) {
+        if (node) {
+            node.addEventListener("input", schedule);
+            node.addEventListener("change", schedule);
+        }
+    });
+    if (form) {
+        form.addEventListener("click", function (e) {
+            if (e.target && e.target.closest && e.target.closest("[data-remove]")) { schedule(); }
+        });
+    }
+    var addBtn = document.getElementById("add-range-button");
+    if (addBtn) { addBtn.addEventListener("click", schedule); }
+
+    document.getElementById("room-forecast-recalc").addEventListener("click", function () {
+        clearTimeout(timer);
+        recalc();
+    });
+
+    load(null);
 })();
