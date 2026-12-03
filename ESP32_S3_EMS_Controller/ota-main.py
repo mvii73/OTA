@@ -77,6 +77,10 @@ recalc_pending = False
 # zaglodzic sterowania przy ciaglym ruchu
 SERVER_MAX_REQUESTS_PER_LOOP = 4
 
+# aktualizacja OTA czekajaca na przerwe w pracy zrodel ciepla (core/ota.py::install_pending())
+OTA_PENDING_S = 10
+_ota_pending_ms = time.ticks_ms()
+
 
 def _rows_lack_tomorrow(now):
     """Czy wiersze harmonogramu (storage/ems_data.py, budowane przez ems.init()) koncza sie
@@ -1050,6 +1054,14 @@ try:
                 if ota.restart_due():
                     _flush_before_reset("aktualizacja OTA")
                     machine.reset()
+
+                # wgrana aktualizacja czekajaca na przerwe w pracy kotla i dogrzewacza - co OTA_PENDING_S
+                if time.ticks_diff(time.ticks_ms(), _ota_pending_ms) >= OTA_PENDING_S * 1000:
+                    _ota_pending_ms = time.ticks_ms()
+                    try:
+                        ota.install_pending()
+                    except Exception as e:
+                        print("[OTA] instalacja w przerwie:", e)
 
                 # ZDARZENIA Z WEBHOOKOW (ems/events.py) - ZARAZ po obsludze
                 # zadania, PRZED tick(): webhook z zerowa zwloka (np. obecnosc ->

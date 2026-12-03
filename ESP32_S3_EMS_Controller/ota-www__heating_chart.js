@@ -66,8 +66,7 @@
         return [
             { title: "Temperatury", keys: TEMPS.map(function (s) { return s[0]; }) },
             { title: "Temperatury pomieszczeń", keys: [ALL_ROOMS] },
-            { title: "Kocioł gazowy", keys: ["boiler_mod_pct", "flame"] },
-            { title: "Dogrzewacz elektryczny", keys: ["demand_kw", "heater_on", "pump_on"] },
+            { title: "Kocioł gazowy i dogrzewacz elektryczny", keys: ["demand_kw", "boiler_mod_pct", "flame", "heater_on", "pump_on"] },
             { title: "Zasobnik CWU", keys: ["tank_target_c", "tank_temp_c", "tank_heater_on", "circ_pump_on"] }
         ];
     }

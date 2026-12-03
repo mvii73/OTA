@@ -101,9 +101,89 @@
                     (info.mpy_version ? " · .mpy v" + info.mpy_version.join(".") : "");
                 el("ota-free").textContent = info.free_bytes !== null && info.free_bytes !== undefined
                     ? Math.round(info.free_bytes / 1024) + " KB" : "—";
+                showPending(info.pending);
                 return info;
             });
     }
+
+    // wgrana wersja czekajaca na przerwe w pracy kotla i dogrzewacza (core/ota.py::install_pending())
+    var nowButton = el("ota-now-button");
+    var cancelButton = el("ota-cancel-button");
+    var pendingTimer = null;
+    var pendingVersion = null;
+
+    function showPending(p) {
+
+        nowButton.hidden = cancelButton.hidden = !p;
+
+        if (!p) {
+            if (pendingVersion && deviceInfo && deviceInfo.version === pendingVersion) {
+                title.textContent = "Uruchomiono prawidłowo";
+                message.textContent = "Sterownik działa w wersji " + pendingVersion + ".";
+            }
+            pendingVersion = null;
+            clearTimeout(pendingTimer);
+            return;
+        }
+
+        pendingVersion = p.version;
+        updateButton.hidden = true;
+        title.textContent = "Wersja " + p.version + " wgrana – czeka na przerwę w pracy źródeł ciepła";
+        message.textContent = (p.busy && p.busy.length
+            ? "Teraz pracuje: " + p.busy.join(", ") + ". Instalacja i restart, gdy żadne źródło nie będzie pracować."
+            : "Żadne źródło nie pracuje – instalacja i restart za chwilę.") +
+            (p.since ? " Wgrana " + new Date(p.since * 1000).toLocaleString("pl-PL") + "." : "");
+
+        // odswiezanie stanu do instalacji (sterownik sie restartuje - bledy odczytu pomijane)
+        clearTimeout(pendingTimer);
+        pendingTimer = setTimeout(function () {
+            loadDeviceInfo().catch(function () {
+                message.textContent = "Sterownik się restartuje albo nie odpowiada…";
+                pendingTimer = setTimeout(function () { loadDeviceInfo().catch(function () {}); }, 10000);
+            });
+        }, 10000);
+    }
+
+    nowButton.addEventListener("click", function () {
+        if (!window.confirm("Zainstalować wersję " + pendingVersion + " od razu? Sterownik uruchomi się ponownie, " +
+            "także w trakcie pracy kotła lub dogrzewacza.")) {
+            return;
+        }
+        var target = pendingVersion;
+        nowButton.disabled = cancelButton.disabled = true;
+        title.textContent = "Instalowanie " + target;
+        message.textContent = "Sprawdzanie plików i podmiana (kilka sekund)…";
+        clearTimeout(pendingTimer);
+        postJson("/ota/install-now").then(function () {
+            nowButton.hidden = cancelButton.hidden = true;
+            message.textContent = "Sterownik uruchamia się ponownie. Czekam na potwierdzenie wersji…";
+            return waitForVersion(target);
+        }).then(function (confirmed) {
+            title.textContent = confirmed ? "Uruchomiono prawidłowo" : "Nie potwierdzono aktualizacji";
+            message.textContent = confirmed ? "Sterownik działa w wersji " + confirmed + "."
+                : "Odśwież stronę za chwilę i sprawdź wersję.";
+            loadDeviceInfo().catch(function () {});
+        }).catch(function (error) {
+            title.textContent = "Instalacja nie powiodła się";
+            message.textContent = error.message;
+        }).then(function () {
+            nowButton.disabled = cancelButton.disabled = false;
+        });
+    });
+
+    cancelButton.addEventListener("click", function () {
+        if (!window.confirm("Anulować oczekującą instalację wersji " + pendingVersion + "? Wgrane pliki zostaną usunięte.")) {
+            return;
+        }
+        postJson("/ota/abort").then(function () {
+            pendingVersion = null;
+            showPending(null);
+            title.textContent = "Anulowano oczekującą aktualizację";
+            message.textContent = "Wgrane pliki usunięte. Sprawdź aktualizacje, aby wgrać ponownie.";
+        }).catch(function (error) {
+            message.textContent = "Nie udało się anulować: " + error.message;
+        });
+    });
 
     function validManifest(manifest, latest) {
         var pathRe = /^[A-Za-z0-9_.\/-]+$/;
@@ -260,8 +340,13 @@
 
     async function install(latest, manifest, manifestBytes) {
 
-        if (!window.confirm("Zainstalować wersję " + latest.version +
-            "? Sterownik uruchomi się ponownie. Ustawienia i historia pozostaną bez zmian.")) {
+        var when = el("ota-when").value;
+
+        if (!window.confirm("Zainstalować wersję " + latest.version + "? " +
+            (when === "idle"
+                ? "Pliki zostaną wgrane teraz, a podmiana i restart sterownika - w przerwie, gdy ani kocioł, ani dogrzewacz nie pracują."
+                : "Sterownik uruchomi się ponownie od razu, także w trakcie pracy kotła lub dogrzewacza.") +
+            " Ustawienia i historia pozostaną bez zmian.")) {
             return;
         }
 
@@ -307,7 +392,13 @@
             setProgress(null);
 
             installSent = true;
-            var result = await postJson("/ota/install", { manifest_sha256: latest.manifest_sha256 });
+            var result = await postJson("/ota/install", { manifest_sha256: latest.manifest_sha256, when: when });
+
+            if (result.pending) {
+                updateButton.hidden = true;
+                await loadDeviceInfo();
+                return;
+            }
 
             title.textContent = "Zainstalowano " + result.version;
             message.textContent = "Sterownik uruchamia się ponownie. Czekam na potwierdzenie wersji…";
