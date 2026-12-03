@@ -277,13 +277,46 @@
             });
         }
 
+        // KOLEJNE GLOWICE (kilka grzejnikow, "thermostat_device_ids") - wiersze z lista jak
+        // "Termostat" (opcje kopiowane z niej) i przyciskiem "Usuń"
+        var extraBox = el("room-thermostat-extra");
+
+        function addThermostat(value) {
+            var row = document.createElement("div");
+            row.className = "settings-row";
+            row.innerHTML = "<div class=\"settings-row-text\"><label>Kolejna głowica</label></div>" +
+                "<div style=\"display:flex;gap:8px;align-items:center\"><select class=\"room-thermostat-extra\"></select>" +
+                "<button type=\"button\" class=\"maintenance-button maintenance-button-secondary maintenance-button-danger\">Usuń</button></div>";
+            var select = row.querySelector("select");
+            select.innerHTML = thermostatSelect.innerHTML;
+            setSelectValue(select, value);
+            select.addEventListener("change", function () { updateHeaterAlert(); updateTrvSource(); });
+            row.querySelector("button").addEventListener("click", function () {
+                row.remove();
+                updateHeaterAlert();
+                updateTrvSource();
+            });
+            extraBox.appendChild(row);
+        }
+
+        el("room-thermostat-add").addEventListener("click", function () { addThermostat(""); });
+
+        // wszystkie wybrane glowice bez powtorzen, pierwsza - glowna
+        function thermostatIds() {
+            var ids = [];
+            [thermostatSelect].concat(Array.prototype.slice.call(extraBox.querySelectorAll("select"))).forEach(function (s) {
+                if (s.value && ids.indexOf(s.value) === -1) { ids.push(s.value); }
+            });
+            return ids;
+        }
+
         // urzadzenie grzewcze bez termostatu i czujnika temperatury - brak
         // odczytu, EMS trzyma je wylaczone (ems/rooms_heating.py) - ostrzezenie,
         // zapis dozwolony
         var heaterAlert = el("room-heater-alert");
 
         function updateHeaterAlert() {
-            heaterAlert.hidden = !(heaterSelect.value && !thermostatSelect.value && !tempSelect.value);
+            heaterAlert.hidden = !(heaterSelect.value && !thermostatIds().length && !tempSelect.value);
         }
 
         [heaterSelect, thermostatSelect, tempSelect].forEach(function (select) {
@@ -297,7 +330,7 @@
         var trvSource = "sensor";
 
         function updateTrvSource() {
-            var choice = !!(tempSelect.value && thermostatSelect.value);
+            var choice = !!(tempSelect.value && thermostatIds().length);
             trvSourceSelect.disabled = !choice;
             trvSourceSelect.value = choice ? trvSource : "internal";
         }
@@ -319,7 +352,11 @@
             nameInput.value = room.name || "";
             setSelectValue(tempSelect, room.temp_sensor_id);
             setSelectValue(presenceSelect, room.presence_sensor_id);
-            setSelectValue(thermostatSelect, room.thermostat_device_id);
+            var trvIds = Array.isArray(room.thermostat_device_ids) ? room.thermostat_device_ids
+                : (room.thermostat_device_id ? [room.thermostat_device_id] : []);
+            setSelectValue(thermostatSelect, trvIds[0]);
+            extraBox.innerHTML = "";
+            trvIds.slice(1).forEach(addThermostat);
             setSelectValue(heaterSelect, room.heater_device_id);
             manualHoldInput.value = room.manual_hold_min != null ? room.manual_hold_min : 120;
             volumeInput.value = room.volume_m3 != null ? room.volume_m3 : "";
@@ -351,7 +388,8 @@
                 temp_sensor_id: tempSelect.value || null,
                 trv_temp_source: trvSource,
                 presence_sensor_id: presenceSelect.value || null,
-                thermostat_device_id: thermostatSelect.value || null,
+                thermostat_device_id: thermostatIds()[0] || null,
+                thermostat_device_ids: thermostatIds(),
                 heater_device_id: heaterSelect.value || null,
                 manual_hold_min: manualHoldInput.value === "" ? 120 : parseInt(manualHoldInput.value, 10),
                 volume_m3: volumeInput.value === "" ? null : parseFloat(volumeInput.value),
