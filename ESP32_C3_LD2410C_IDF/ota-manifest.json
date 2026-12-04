@@ -1,1 +1,1 @@
-{"version":"v2.2.13","commit":"d3273114787e8477159cc542ddc421812198a938","project":"ld2410c","chip":"esp32c3","firmware":{"asset":"ota-ld2410c.bin","size":1280640,"sha256":"9b5f08ef5b5942ab0537711825944e4073936ca2e1e901f28b475ac145263c73"}}
+{"version":"v2.2.14","commit":"18c2395a44819a144f40027c82aa0a9e8e13615f","project":"ld2410c","chip":"esp32c3","firmware":{"asset":"ota-ld2410c.bin","size":1281024,"sha256":"51a85d48938566e7f0fce79b576f7dedf1ada9a7ecda39f5709c35cf9c47270e"}}
