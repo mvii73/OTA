@@ -19,8 +19,8 @@
     };
 
     var MODES = {
-        heater_first: ["Najpierw dogrzewacz", "Do mocy dogrzewacza tylko dogrzewacz, powyżej tylko kocioł. Kocioł nie zastępuje zablokowanego dogrzewacza."],
-        boiler_takeover: ["Kocioł przejmuje", "Gdy potrzeba więcej niż moc dogrzewacza, kocioł przejmuje całość."],
+        hybrid_plan: ["Hybrydowy z predykcją", "Do mocy dogrzewacza tylko dogrzewacz, powyżej tylko kocioł; pomieszczenia nagrzewane planowo przed zakresem harmonogramu. Kocioł nie zastępuje zablokowanego dogrzewacza."],
+        boiler_takeover: ["Hybrydowy", "Do mocy dogrzewacza tylko dogrzewacz, powyżej kocioł przejmuje całość. Kocioł pomaga dogrzewaczowi i zastępuje go, gdy jest zablokowany."],
         boiler_only: ["Tylko kocioł", "Dogrzewacz nie jest używany."],
         heater_only: ["Tylko dogrzewacz", "Kocioł nie jest używany."]
     };
@@ -428,7 +428,8 @@
             // podswietlony, klikniecie przywraca harmonogram
             boost: { active: !!boost.active, enabled: !!w.control_enabled,
                      end: boost.end === "temp" ? "temp" : "time", temp: boost.temp != null ? boost.temp : 50, minutes: boost.minutes || 30,
-                     label: !boost.active ? "Włącz grzanie" : boost.to_temp && boost.target_temp != null ? "Zatrzymaj grzanie do " + fmt(boost.target_temp, 0, " °C")
+                     tempStep: boost.temp_step || 5,
+                     label: !boost.active ? "Włącz grzanie" : boost.to_temp && boost.target_temp != null ? "Zatrzymaj grzanie do " + fmt(boost.target_temp, boost.target_temp % 1 ? 1 : 0, " °C")
                          : boost.until ? "Zatrzymaj grzanie do " + boost.until : "Zatrzymaj grzanie" },
             gas: gasModel(w.gas),
             pump: Object.assign({
@@ -672,14 +673,19 @@
             "<button type=\"button\" class=\"hh-btn\" data-act=\"close\">Zamknij</button></div>");
     }
 
-    // wymuszone grzanie wody: koniec po czasie (co 15 min) albo po osiagnieciu temperatury (co 5 °C)
+    // wymuszone grzanie wody: koniec po czasie (co 15 min) albo po osiagnieciu temperatury - grzalka:
+    // krok = histereza CWU (Parametry EMS, "temp_step" z kontrolera), od temperatury domyslnej, bez
+    // zaokraglania do wielokrotnosci kroku (jak na wyswietlaczu);
     // kind "gas": kociol gazowy - zadana od 30 °C do temperatury maksymalnej z konfiguracji
-    // zasobnika; na czas kociol grzeje do temperatury maksymalnej i trzyma ja do konca czasu
-    var BOOST_STEP = { time: { step: 15, min: 15, max: 240, unit: " min", dec: 0 }, temp: { step: 5, min: 5, max: 85, unit: " °C", dec: 0 } };
+    // zasobnika, co 5 °C; na czas kociol grzeje do temperatury maksymalnej i trzyma ja do konca czasu
+    var BOOST_TIME = { step: 15, min: 15, max: 240, unit: " min", dec: 0, snap: true };
 
     function boostPopup(end, b, kind) {
         var gas = kind === "gas";
-        var s = gas && end === "temp" ? { step: 5, min: 30, max: b.maxTemp, unit: " °C", dec: 0 } : BOOST_STEP[end];
+        var tempStep = b.tempStep || 5;
+        var s = end === "time" ? BOOST_TIME
+            : gas ? { step: 5, min: 30, max: b.maxTemp, unit: " °C", dec: 0, snap: true }
+            : { step: tempStep, min: 5, max: 85, unit: " °C", dec: tempStep % 1 ? 1 : 0, snap: false };
         var v = end === "temp" ? b.temp : b.minutes;
         v = Math.max(s.min, Math.min(s.max, v));
         function seg(k, name) {
@@ -693,7 +699,7 @@
                 " Grzałka jest w tym czasie wyłączona.</p>" : "") +
             "<div class=\"hh-stepper\"><button type=\"button\" class=\"hh-btn\" data-step=\"-" + s.step + "\">−</button>" +
             "<span id=\"hh-set\" data-v=\"" + v + "\" data-min=\"" + s.min + "\" data-max=\"" + s.max + "\" data-unit=\"" + s.unit +
-            "\" data-dec=\"" + s.dec + "\" data-snap=\"1\" data-end=\"" + end + "\">" + fmt(v, s.dec, s.unit) + "</span>" +
+            "\" data-dec=\"" + s.dec + "\"" + (s.snap ? " data-snap=\"1\"" : "") + " data-end=\"" + end + "\">" + fmt(v, s.dec, s.unit) + "</span>" +
             "<button type=\"button\" class=\"hh-btn\" data-step=\"" + s.step + "\">+</button></div>" +
             "<div class=\"hh-modal-actions hh-modal-actions-center\"><button type=\"button\" class=\"hh-btn hh-btn-orange\" data-act=\"boost-start\"" + (gas ? " data-kind=\"gas\"" : "") + ">Grzej</button>" +
             "<button type=\"button\" class=\"hh-btn\" data-act=\"close\">Zamknij</button></div>");
@@ -805,7 +811,7 @@
         if (stepBtn) {
             var v = el("hh-set"), step = Number(stepBtn.dataset.step), cur = Number(v.dataset.v);
             // data-snap: na pelne wielokrotnosci kroku (48 °C + 5 -> 50 °C)
-            var next = v.dataset.snap ? (step > 0 ? Math.floor(cur / step) * step + step : Math.ceil(cur / -step) * -step + step) : cur + step;
+            var next = v.dataset.snap ? (step > 0 ? Math.floor(cur / step) * step + step : Math.ceil(cur / -step) * -step + step) : Math.round((cur + step) * 10) / 10;
             var nv = Math.max(Number(v.dataset.min), Math.min(Number(v.dataset.max), next));
             v.dataset.v = nv;
             v.textContent = fmt(nv, v.dataset.dec != null ? Number(v.dataset.dec) : 1, v.dataset.unit || " °C");
