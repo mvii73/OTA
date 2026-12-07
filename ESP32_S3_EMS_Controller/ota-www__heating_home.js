@@ -428,7 +428,7 @@
             // podswietlony, klikniecie przywraca harmonogram
             boost: { active: !!boost.active, enabled: !!w.control_enabled,
                      end: boost.end === "temp" ? "temp" : "time", temp: boost.temp != null ? boost.temp : 50, minutes: boost.minutes || 30,
-                     tempStep: boost.temp_step || 5,
+                     tempStep: boost.temp_step || 2.5,
                      label: !boost.active ? "Włącz grzanie" : boost.to_temp && boost.target_temp != null ? "Zatrzymaj grzanie do " + fmt(boost.target_temp, boost.target_temp % 1 ? 1 : 0, " °C")
                          : boost.until ? "Zatrzymaj grzanie do " + boost.until : "Zatrzymaj grzanie" },
             gas: gasModel(w.gas),
@@ -674,7 +674,7 @@
     }
 
     // wymuszone grzanie wody: koniec po czasie (co 15 min) albo po osiagnieciu temperatury - grzalka:
-    // krok = histereza CWU (Parametry EMS, "temp_step" z kontrolera), od temperatury domyslnej, bez
+    // krok z konfiguracji zasobnika ("boost_temp_step" -> "temp_step"), od temperatury domyslnej, bez
     // zaokraglania do wielokrotnosci kroku (jak na wyswietlaczu);
     // kind "gas": kociol gazowy - zadana od 30 °C do temperatury maksymalnej z konfiguracji
     // zasobnika, co 5 °C; na czas kociol grzeje do temperatury maksymalnej i trzyma ja do konca czasu
@@ -682,7 +682,7 @@
 
     function boostPopup(end, b, kind) {
         var gas = kind === "gas";
-        var tempStep = b.tempStep || 5;
+        var tempStep = b.tempStep || 2.5;
         var s = end === "time" ? BOOST_TIME
             : gas ? { step: 5, min: 30, max: b.maxTemp, unit: " °C", dec: 0, snap: true }
             : { step: tempStep, min: 5, max: 85, unit: " °C", dec: tempStep % 1 ? 1 : 0, snap: false };

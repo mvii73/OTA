@@ -55,6 +55,7 @@
     var blocksList = el("wh-blocks-list");
     var defaultTemp = el("wh-default-temp");
     var boostTemp = el("wh-boost-temp");
+    var boostTempStep = el("wh-boost-temp-step");
     var boostMinutes = el("wh-boost-minutes");
     var boostEnd = el("wh-boost-end");
     var gasMaxTemp = el("wh-gas-max-temp");
@@ -374,6 +375,7 @@
         setSelectValue(sensorSelect, cfg.temp_sensor_id);
         defaultTemp.value = cfg["default"] ? cfg["default"].temp : "";
         boostTemp.value = cfg.boost_temp != null ? cfg.boost_temp : 50;
+        boostTempStep.value = cfg.boost_temp_step != null ? cfg.boost_temp_step : 2.5;
         boostMinutes.value = cfg.boost_minutes != null ? cfg.boost_minutes : 30;
         boostEnd.value = cfg.boost_end === "temp" ? "temp" : "time";
         gasMaxTemp.value = cfg.gas_max_temp != null ? cfg.gas_max_temp : 60;
@@ -436,6 +438,7 @@
         "invalid_modes": "Warunek trybu pracy musi mieć zaznaczony co najmniej jeden tryb.",
         "device_and_sensor_required": "Do włączenia sterowania wybierz grzałkę i czujnik temperatury.",
         "boost_minutes_out_of_range": "Czas wymuszonego grzania musi być w przedziale 5–240 min.",
+        "boost_temp_step_out_of_range": "Krok temperatury wymuszonego grzania musi być w przedziale 0,5–10 °C.",
         "invalid_boost_end": "Wybierz, kiedy kończy się wymuszone grzanie.",
         "gas_max_temp_out_of_range": "Temperatura maksymalna grzania gazem musi być w przedziale 30–80 °C.",
     };
@@ -488,6 +491,7 @@
             conditions: conditions,
             blocks: blocks,
             boost_temp: parseFloat(boostTemp.value),
+            boost_temp_step: parseFloat(String(boostTempStep.value).replace(",", ".")),
             boost_minutes: parseInt(boostMinutes.value, 10),
             boost_end: boostEnd.value,
             gas_max_temp: parseInt(gasMaxTemp.value, 10),
