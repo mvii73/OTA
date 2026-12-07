@@ -659,12 +659,17 @@ def tick():
     # po wyslaniu OFF do dogrzewacza (priorytet grzalki zasobnika, ems/heater_guard.py)
     # stan sprawdzamy co kilka sekund, a nie dopiero za WATER_HEATER_INTERVAL_S
     # po zapisie konfiguracji CWU (water_heater.wake()) - od razu
-    if water_heater.wake_pending():
-        water_interval = 0
-    elif water_heater.recheck_pending():
-        water_interval = 5
-    else:
-        water_interval = getattr(config, "WATER_HEATER_INTERVAL_S", 60)
+    # w try: wyjatek tutaj (7.12.2026 - brak heater_guard.pending() po v1.0.36) przerywal caly
+    # tick() w kazdym obrocie - grzalka zasobnika i wszystkie zadania ponizej stanely
+    water_interval = getattr(config, "WATER_HEATER_INTERVAL_S", 60)
+
+    try:
+        if water_heater.wake_pending():
+            water_interval = 0
+        elif water_heater.recheck_pending():
+            water_interval = 5
+    except Exception as e:
+        print("[TICK WATER HEATER INTERVAL ERROR]", e)
 
     if now - last_water_heater > water_interval:
 
