@@ -1,1 +1,1 @@
-{"version":"v1.0.17","commit":"d372dccf6f52e416611ecde8e2d1287f568ee520","project":"ems_display_panel","chip":"esp32s3","firmware":{"asset":"ota-ems_display_panel.bin","size":2816960,"sha256":"b4b67dcf8bedbe08d32d4a2fe6e1858d26d2103c548b56705bd9c4712bec9a13"}}
+{"version":"v1.0.18","commit":"72a1c8dd329ed73cea67b1ae4b27ccc78c1abac7","project":"ems_display_panel","chip":"esp32s3","firmware":{"asset":"ota-ems_display_panel.bin","size":2817152,"sha256":"ba2aa0297f200c9ddbbb974da9201e67deb51cbf23d4912a69fe1e857057f3c2"}}
