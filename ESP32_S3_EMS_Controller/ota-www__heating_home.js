@@ -304,6 +304,10 @@
                 // temperatury z kotla (OpenTherm) - wspolne czujniki sa na rurach obok pomieszczen
                 supply: fmt(boiler.supply_c, 1, " °C"),
                 ret: fmt(boiler.return_c, 1, " °C"), diyless: boiler.interface === "diyless", override: boiler.override || null,
+                // szacowany uzysk z kondensacji (ems/heating_history.py::condensation_gain_pct()) - tylko przy
+                // plomieniu i samym kotle; kolor jak listek na panelu (poziom kondensacji z powrotu)
+                gain: boiler.condensation_gain_pct == null ? null : "+" + fmt(boiler.condensation_gain_pct, 0, " %"),
+                gainColor: d.condensation === "high" ? COLOR.green : (d.condensation === "partial" ? COLOR.yellow : COLOR.red),
                 wait: boiler.wait || null
             },
             heater: {
@@ -483,7 +487,8 @@
             title: "Kocioł gazowy", badge: badge(m.boiler.state),
             rows: kv("Płomień", m.boiler.flame) + kv("Modulacja", m.boiler.mod) + kv("Ciśnienie", m.boiler.pressure) +
                 // DIYLESS podaje z OT tylko temperature wody kotla (bez powrotu) - jeden wiersz
-                (m.boiler.diyless ? kv("Temperatura", m.boiler.supply) : kv("Zasilanie", m.boiler.supply) + kv("Powrót", m.boiler.ret)),
+                (m.boiler.diyless ? kv("Temperatura", m.boiler.supply) : kv("Zasilanie", m.boiler.supply) + kv("Powrót", m.boiler.ret)) +
+                (m.boiler.gain ? kv("Kondensacja", m.boiler.gain, m.boiler.gainColor) : ""),
             img: sourceImg("/img/boiler.png", "", boilerOn, 72, 110),
             // za male zapotrzebowanie, zeby kociol przejal grzanie za zablokowany dogrzewacz
             foot: m.boiler.wait ? foot("Nie startuje: " + m.boiler.wait, COLOR.yellow) : ""
@@ -1238,6 +1243,26 @@
             sup.jumps.length ? sup.jumps.map(function (j) { return j.at + " (" + num(j.from, 0) + "→" + num(j.to, 0) + " °C)"; }).join(", ") : "0"]);
         srcRows.push(["Zadane zasilanie: średnio / maks.", num(sup.avg, 1) + " / " + num(sup.max, 1) + " °C"]);
         html += reportTable(["Źródła i zasilanie", "Wartość"], srcRows);
+
+        // kondensacja: powrot wspolny przy pracy samego kotla (ems/heating_history.py::_condensation())
+        var c = d.condensation;
+        if (c) {
+            html += reportTable(["Kondensacja (kocioł)", "Wartość"], [
+                ["Szacowany uzysk z kondensacji (więcej ciepła z tego samego gazu)", c.gain_pct == null ? "–" : "+" + num(c.gain_pct, 1) + " %"],
+                ["Szacowana oszczędność gazu", num(c.gas_saved_kwh, 1) + " kWh"],
+                ["Stopień kondensacji (ważony mocą kotła)", c.index_pct + " %"],
+                ["Powrót średnio przy pracy kotła", num(c.return_avg, 1) + " °C (" + num(c.hours, 1) + " h)"],
+                ["Pełna (powrót < " + num(c.full_c, 0) + " °C)", c.high_pct + " % czasu"],
+                ["Częściowa (" + num(c.full_c, 0) + "–" + num(c.none_c, 0) + " °C)", c.partial_pct + " % czasu"],
+                ["Brak (powrót ≥ " + num(c.none_c, 0) + " °C)", c.none_pct + " % czasu"]
+            ]);
+            html += '<div class="settings-hint" style="padding-top:6px">Z temperatury powrotu wspólnego (czujnik na rurze), ' +
+                'tylko gdy pracuje sam kocioł; punkt rosy spalin gazu ok. 55–57 °C. Stopień: 100 % przy powrocie 30 °C, 0 % od ' +
+                num(c.none_c, 0) + ' °C. Uzysk wg karty produktu Termet Gold Plus II 20 kW: moc 80/60 °C 19,1 kW, 50/30 °C 21,0 kW ' +
+                'przy obciążeniu 19,5 kW (ok. +10 % przy powrocie 30 °C), liniowo do 0 % przy ' + num(c.none_c, 0) + ' °C – szacunek.' + (c.reliable ? "" : " <b>Odczyty powrotu z tego dnia są zaniżone (przed poprawą mocowania czujnika 8.12) – wynik zawyżony.</b>") + '</div>';
+        } else {
+            html += '<div class="settings-hint" style="padding-top:6px">Kondensacja: brak pracy samego kotła z odczytem powrotu w tym dniu.</div>';
+        }
 
         html += reportTable(["Pomieszczenie", "Początek zakresu", "Za zimno", "Za ciepło", "Zmiany zadanej"],
             d.rooms.map(function (r) {
