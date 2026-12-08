@@ -682,9 +682,6 @@
             });
         });
         return html + "</tbody></table></div>" +
-            // przelacznik tylko przy taryfie wielostrefowej - stan w lowOnlyState (tabela rysowana od nowa)
-            (f.el_low ? '<label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px;color:var(--text)">' +
-                '<input type="checkbox" id="room-forecast-low"' + (lowOnly ? " checked" : "") + '> Prąd tylko w niskiej strefie (bateria)</label>' : "") +
             '<div class="settings-hint" style="padding-top:6px">Całe ciepło z gazu (sprawność kotła ' + fmt(f.efficiency_pct, 0) +
             " %, " + fmt(f.gas_heat_price, 3) + " zł/kWh ciepła) albo całe z prądu (dogrzewacz, " +
             (low ? "cały prąd w cenie strefy „" + low.name + "” – bateria ładowana w niskiej strefie zasila dogrzewacz o każdej porze). "
@@ -694,7 +691,8 @@
             "Bez opłat stałych.</div>";
     }
 
-    // stale elementy panelu - wykres, przelacznik depozytu (stan zostaje przy przeliczeniu), koszty
+    // stale elementy panelu - wykres, przelaczniki depozytu i niskiej strefy (stan zostaje przy
+    // przeliczeniu; niska strefa tylko przy taryfie wielostrefowej - "el_low"), koszty
     box.innerHTML =
         '<div style="display:flex;gap:10px;align-items:center;justify-content:flex-end;font-size:12px">' +
         '<span id="room-forecast-status"></span>' +
@@ -702,27 +700,27 @@
         '<div id="room-forecast-chart"></div>' +
         '<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:13px;color:var(--text)">' +
         '<input type="checkbox" id="room-forecast-deposit" checked> Energia z depozytu (koszt energii 0 zł, liczą się tylko opłaty zmienne)</label>' +
+        '<label id="room-forecast-low-row" style="display:none;gap:8px;align-items:center;margin-top:6px;font-size:13px;color:var(--text)">' +
+        '<input type="checkbox" id="room-forecast-low"> Prąd tylko w niskiej strefie (bateria)</label>' +
         '<div id="room-forecast-costs"></div>';
 
     var chart = document.getElementById("room-forecast-chart");
     var costs = document.getElementById("room-forecast-costs");
     var deposit = document.getElementById("room-forecast-deposit");
-    var lowOnlyState = false;     // przelacznik "Prad tylko w niskiej strefie" (w tabeli kosztow)
+    var lowOnly = document.getElementById("room-forecast-low");
+    var lowRow = document.getElementById("room-forecast-low-row");
     var status = document.getElementById("room-forecast-status");
     var last = null;      // {f, variants} ostatniej odpowiedzi
     var seq = 0;          // starsze odpowiedzi (przy szybkich zmianach) pomijane
 
     function renderCosts() {
-        if (last) { costs.innerHTML = costTable(last.f, last.variants, deposit.checked, lowOnlyState && !!last.f.el_low); }
+        if (!last) { return; }
+        lowRow.style.display = last.f.el_low ? "flex" : "none";
+        costs.innerHTML = costTable(last.f, last.variants, deposit.checked, lowOnly.checked && !!last.f.el_low);
     }
 
     deposit.addEventListener("change", renderCosts);
-    costs.addEventListener("change", function (e) {
-        if (e.target && e.target.id === "room-forecast-low") {
-            lowOnlyState = e.target.checked;
-            renderCosts();
-        }
-    });
+    lowOnly.addEventListener("change", renderCosts);
 
     function render(f, draft) {
         var variants = f.has_presence ? VARIANTS : [{ key: "present", label: "harmonogram", color: "var(--info)" }];
