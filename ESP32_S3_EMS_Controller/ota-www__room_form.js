@@ -556,19 +556,13 @@
         return [toUnix(transit - H), toUnix(transit + H)];
     }
 
-    function draw(f, variants) {
+    // tlo wykresu: noc (od zachodu do wschodu slonca - lekko szare), siatka (wartosci z "unit"
+    // co "step"), os czasu co 3 h
+    function frame(f, x, y, lo, hi, step, unit) {
 
         var n = f.t.length - 1;
         var t0 = f.t[0], t1 = f.t[n];
-        var all = [];
-        variants.forEach(function (v) { all = all.concat(f[v.key].temp, f[v.key].req); });
-        var lo = Math.floor(Math.min.apply(null, all) - 0.5), hi = Math.ceil(Math.max.apply(null, all) + 0.5);
-
-        function x(ts) { return PAD_L + (ts - t0) / (t1 - t0) * (W - PAD_L - PAD_R); }
-        function y(v) { return BOTTOM - (v - lo) / (hi - lo) * (BOTTOM - TOP); }
-
-        var H = BOTTOM + 22 + variants.length * 14;
-        var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Symulacja temperatury pomieszczenia" style="width:100%;height:auto">';
+        var svg = "";
 
         // noc (od zachodu do wschodu slonca) - lekko szare tlo
         if (f.lat != null && f.lon != null) {
@@ -589,12 +583,11 @@
             });
         }
 
-        // siatka co 1 C (co 2 C przy duzym zakresie)
-        var step = hi - lo > 8 ? 2 : 1;
-        for (var g = lo; g <= hi; g += step) {
+        for (var g = lo; g <= hi + 1e-9; g += step) {
             svg += '<line x1="' + PAD_L + '" x2="' + (W - PAD_R) + '" y1="' + y(g).toFixed(1) + '" y2="' + y(g).toFixed(1) +
                 '" stroke="currentColor" stroke-opacity="0.15"/>' +
-                '<text x="' + (PAD_L - 4) + '" y="' + (y(g) + 3).toFixed(1) + '" font-size="9" text-anchor="end" fill="currentColor">' + g + '°</text>';
+                '<text x="' + (PAD_L - 4) + '" y="' + (y(g) + 3).toFixed(1) + '" font-size="9" text-anchor="end" fill="currentColor">' +
+                (Math.round(g * 10) / 10) + unit + '</text>';
         }
 
         // os czasu co 3 h
@@ -605,6 +598,26 @@
                     '<text x="' + x(f.t[i]).toFixed(1) + '" y="' + (BOTTOM + 13) + '" font-size="9" text-anchor="middle" fill="currentColor">' + hhmm(f.t[i]) + '</text>';
             }
         }
+
+        return svg;
+    }
+
+    function draw(f, variants) {
+
+        var n = f.t.length - 1;
+        var t0 = f.t[0], t1 = f.t[n];
+        var all = [];
+        variants.forEach(function (v) { all = all.concat(f[v.key].temp, f[v.key].req); });
+        var lo = Math.floor(Math.min.apply(null, all) - 0.5), hi = Math.ceil(Math.max.apply(null, all) + 0.5);
+
+        function x(ts) { return PAD_L + (ts - t0) / (t1 - t0) * (W - PAD_L - PAD_R); }
+        function y(v) { return BOTTOM - (v - lo) / (hi - lo) * (BOTTOM - TOP); }
+
+        var H = BOTTOM + 22 + variants.length * 14;
+        var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Symulacja temperatury pomieszczenia" style="width:100%;height:auto">';
+        // siatka co 1 C (co 2 C przy duzym zakresie)
+        svg += frame(f, x, y, lo, hi, hi - lo > 8 ? 2 : 1, "°");
+        var i;
 
         variants.forEach(function (v, row) {
             var s = f[v.key];
@@ -638,6 +651,42 @@
             var x1 = i < n ? (x(f.t[i]) + x(f.t[i + 1])) / 2 : W - PAD_R;
             svg += '<rect x="' + x0.toFixed(1) + '" y="' + TOP + '" width="' + (x1 - x0).toFixed(1) + '" height="' + (BOTTOM - TOP) +
                 '" fill="transparent"><title>' + tip + '</title></rect>';
+        }
+
+        return svg + "</svg>";
+    }
+
+    // caly dom (GET/POST /rooms/<id>/forecast?scope=house): moc grzania wszystkich pomieszczen (kWh
+    // ciepla w godzinie = srednie kW) w obu wariantach - schodki, wartosc godziny do nastepnej
+    function drawHouse(f, variants) {
+
+        var n = f.t.length - 1;
+        var t0 = f.t[0], t1 = f.t[n];
+        var top = 0;
+        variants.forEach(function (v) { top = Math.max(top, Math.max.apply(null, f[v.key].kw)); });
+        var step = top > 8 ? 2 : (top > 4 ? 1 : 0.5);
+        var lo = 0, hi = Math.max(step, Math.ceil(top / step) * step);
+
+        function x(ts) { return PAD_L + (ts - t0) / (t1 - t0) * (W - PAD_L - PAD_R); }
+        function y(v) { return BOTTOM - (v - lo) / (hi - lo) * (BOTTOM - TOP); }
+
+        var svg = '<svg viewBox="0 0 ' + W + ' ' + (BOTTOM + 20) + '" role="img" aria-label="Symulacja mocy grzania całego domu" style="width:100%;height:auto">';
+        svg += frame(f, x, y, lo, hi, step, " kW");
+
+        variants.forEach(function (v) {
+            var kw = f[v.key].kw, d = "";
+            for (var i = 0; i < n; i++) {
+                d += (i ? "L" : "M") + x(f.t[i]).toFixed(1) + " " + y(kw[i]).toFixed(1) + "H" + x(f.t[i + 1]).toFixed(1);
+            }
+            svg += '<path d="' + d + '" fill="none" stroke="' + v.color + '" stroke-width="2"/>';
+        });
+
+        // godziny z podpowiedzia (moc obu wariantow, T zewn.)
+        for (var i = 0; i < n; i++) {
+            var tip = hhmm(f.t[i]) + " · zewn. " + fmt(f.out[i], 1) + " °C";
+            variants.forEach(function (v) { tip += "\n" + v.label + ": " + fmt(f[v.key].kw[i], 2) + " kW"; });
+            svg += '<rect x="' + x(f.t[i]).toFixed(1) + '" y="' + TOP + '" width="' + (x(f.t[i + 1]) - x(f.t[i])).toFixed(1) +
+                '" height="' + (BOTTOM - TOP) + '" fill="transparent"><title>' + tip + '</title></rect>';
         }
 
         return svg + "</svg>";
@@ -697,6 +746,8 @@
         '<div style="display:flex;gap:10px;align-items:center;justify-content:flex-end;font-size:12px">' +
         '<span id="room-forecast-status"></span>' +
         '<button type="button" id="room-forecast-recalc" class="maintenance-button maintenance-button-secondary">Przelicz</button></div>' +
+        '<label style="display:flex;gap:8px;align-items:center;margin:6px 0;font-size:13px;color:var(--text)">' +
+        '<input type="checkbox" id="room-forecast-house"> Cały dom (wszystkie pomieszczenia)</label>' +
         '<div id="room-forecast-chart"></div>' +
         '<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:13px;color:var(--text)">' +
         '<input type="checkbox" id="room-forecast-deposit" checked> Energia z depozytu (koszt energii 0 zł, liczą się tylko opłaty zmienne)</label>' +
@@ -708,6 +759,7 @@
     var costs = document.getElementById("room-forecast-costs");
     var deposit = document.getElementById("room-forecast-deposit");
     var lowOnly = document.getElementById("room-forecast-low");
+    var house = document.getElementById("room-forecast-house");
     var lowRow = document.getElementById("room-forecast-low-row");
     var status = document.getElementById("room-forecast-status");
     var last = null;      // {f, variants} ostatniej odpowiedzi
@@ -722,7 +774,31 @@
     deposit.addEventListener("change", renderCosts);
     lowOnly.addEventListener("change", renderCosts);
 
+    function legend(variants, note) {
+        return '<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px;padding-top:6px">' +
+            variants.map(function (v) {
+                return '<span><span style="display:inline-block;width:18px;height:3px;background:' + v.color +
+                    ';vertical-align:middle;margin-right:6px"></span>' + v.label + '</span>';
+            }).join("") + '<span>' + note + '</span></div>';
+    }
+
+    // wykres domu ("kw") - zawsze oba warianty: pelna obecnosc i pelna nieobecnosc
+    function renderHouse(f, draft) {
+        last = { f: f, variants: VARIANTS };
+        chart.innerHTML = drawHouse(f, VARIANTS) + legend(VARIANTS, "moc grzania wszystkich pomieszczeń (średnia godziny)");
+        renderCosts();
+        document.getElementById("room-forecast-hint").textContent =
+            (draft ? "Ten pokój z harmonogramem z ekranu (jeszcze niezapisanym - zapisz, aby obowiązywał). " : "") +
+            "Cały dom: " + f.rooms.length + " pomieszczeń z modelem (" + f.rooms.join(", ") + "), każde wg własnego " +
+            "harmonogramu, modelu i bieżącej temperatury; obecność przez cały dzień – zakresy z kontrolą obecności działają, " +
+            "brak obecności – nie działają. Moc i koszt to ciepło dostarczone ponad samo wychładzanie, jak w wykresie " +
+            "pomieszczenia; bez grzejników bez sterowania EMS i bez limitu mocy źródła. Temperatura zewnętrzna z prognozy. " +
+            "Najedź na wykres, aby zobaczyć wartości godzin.";
+        document.getElementById("room-forecast-panel").hidden = false;
+    }
+
     function render(f, draft) {
+        if (f.rooms) { renderHouse(f, draft); return; }
         var variants = f.has_presence ? VARIANTS : [{ key: "present", label: "harmonogram", color: "var(--info)" }];
         last = { f: f, variants: variants };
         chart.innerHTML = draw(f, variants) +
@@ -750,7 +826,7 @@
         var my = ++seq;
         var opts = draft ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(draft) } : {};
         status.textContent = "Przeliczanie…";
-        fetch("/rooms/" + encodeURIComponent(roomId) + "/forecast", opts)
+        fetch("/rooms/" + encodeURIComponent(roomId) + "/forecast" + (house.checked ? "?scope=house" : ""), opts)
             .then(function (r) { return r.json(); })
             .then(function (f) {
                 if (my !== seq) { return; }
@@ -769,6 +845,9 @@
     function recalc() {
         load(window.roomScheduleDraft ? window.roomScheduleDraft() : null);
     }
+
+    // przelacznik "Caly dom" - wykres i koszty domu albo pomieszczenia (jeden naraz)
+    house.addEventListener("change", recalc);
 
     // przeliczenie sekunde po ostatniej zmianie harmonogramu (dni, godziny, temperatury, obecnosc,
     // dodanie/usuniecie zakresu)
