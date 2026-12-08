@@ -784,6 +784,53 @@ main.main-wide {
     cursor: default;
 }
 
+/* wskazowka ("level": "info", storage/event_log.py) - zielona zamiast czerwonej */
+.sensor-offline.notification-info {
+    background: var(--signal-dim);
+    border-color: rgba(21, 128, 61, 0.24);
+}
+
+.notification-info .sensor-offline-icon {
+    background: var(--signal);
+}
+
+.sensor-offline.notification-info strong,
+.notification-info .notification-close {
+    color: var(--signal);
+}
+
+.notification-info .notification-close:hover {
+    background: rgba(21, 128, 61, 0.12);
+}
+
+.notification-info .config-alert-action {
+    border-color: rgba(21, 128, 61, 0.35);
+    color: var(--signal);
+}
+
+.notification-info .config-alert-action:hover {
+    background: var(--signal);
+    color: #ffffff;
+}
+
+.notification-mute {
+    display: inline-block;
+    margin: 8px 0 0 8px;
+    padding: 6px 12px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.notification-mute:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
 .notification-more {
     margin: -8px 0 16px;
     color: var(--text-muted);

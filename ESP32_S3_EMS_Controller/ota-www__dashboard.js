@@ -51,7 +51,8 @@
 // nie pokazuje); odpowiedz niesie nowa zawartosc - ukryty starszy alert wskakuje
 // na zwolnione miejsce (limit NOTIFY_MAX_VISIBLE z Parametrow EMS). Otwarta strona
 // sprawdza alerty co POLL_MS (GET /notifications) - nowe pojawiaja sie bez
-// przeladowania; nie przy ukrytej karcie ani w trakcie zamykania.
+// przeladowania; nie przy ukrytej karcie ani w trakcie zamykania. Przycisk "Nie pokazuj
+// wiecej" (data-notification-mute) - zamkniecie z wyciszeniem tego rodzaju wskazowki.
 (function () {
 
     var POLL_MS = 60000;
@@ -99,7 +100,10 @@
         fetch("/notifications/dismiss", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ nid: Number(button.getAttribute("data-notification-close")) })
+            body: JSON.stringify({
+                nid: Number(button.getAttribute("data-notification-close")),
+                mute: button.hasAttribute("data-notification-mute")
+            })
         })
             .then(function (r) { return r.json(); })
             .then(function (res) {
