@@ -653,8 +653,8 @@ def tick():
 
         # wskazowki dla grzejnikow bez sterowania EMS (za cieplo / za zimno) - z historii w RAM
         try:
-            import ems.room_checks as room_checks
-            room_checks.tick()
+            import ems.device_alerts as device_alerts
+            device_alerts.room_check_tick()
         except Exception as e:
             print("[TICK ROOM CHECKS ERROR]", e)
 
