@@ -645,9 +645,17 @@
 
     // szacowany koszt pierwszej doby: cale cieplo z gazu albo z pradu (strefy taryfy wg godziny);
     // prad - energia (pelna cena z VAT) i oplaty zalezne od zuzycia; "deposit" - energia
-    // z depozytu (0 zl), w koszcie tylko oplaty zmienne
-    function costTable(f, variants, deposit) {
+    // z depozytu (0 zl), w koszcie tylko oplaty zmienne; "lowOnly" - caly prad w cenie najtanszej
+    // strefy ("el_low" z odpowiedzi: bateria ladowana w niskiej strefie zasila dogrzewacz o kazdej porze)
+    function costTable(f, variants, deposit, lowOnly) {
         var en = function (v) { return deposit ? 0 : v; };
+        var low = lowOnly ? f.el_low : null;
+        // prad wariantu: strefy z symulacji albo cale cieplo w najtanszej strefie
+        var zonesOf = function (c) {
+            if (!low) { return c.el_zones || []; }
+            return c.heat_kwh > 0 ? [{ name: low.name, kwh: c.heat_kwh, energy: c.heat_kwh * low.energy, fees: c.heat_kwh * low.fees }] : [];
+        };
+        var sum = function (zs, key) { return zs.reduce(function (a, z) { return a + z[key]; }, 0); };
         var th = function (t) { return '<th class="align-right">' + t + "</th>"; };
         var td = function (t, b) { return '<td class="align-right">' + (b ? "<b>" + t + "</b>" : t) + "</td>"; };
         var html = '<div class="history-measurements-wrapper" style="margin-top:12px"><table class="history-measurements">' +
@@ -656,9 +664,10 @@
             th("Prąd razem (zł)") + "</tr></thead><tbody>";
         variants.forEach(function (v) {
             var c = f[v.key].cost;
+            var zs = zonesOf(c), energy = low ? sum(zs, "energy") : c.el_energy, fees = low ? sum(zs, "fees") : c.el_fees;
             html += "<tr><td>" + v.label + "</td>" + td(fmt(c.heat_kwh, 1)) + td(fmt(c.gas_fuel_kwh, 1)) +
-                td(fmt(c.gas_cost, 2), true) + td(fmt(en(c.el_energy), 2)) + td(fmt(c.el_fees, 2)) +
-                td(fmt(en(c.el_energy) + c.el_fees, 2), true) + "</tr>";
+                td(fmt(c.gas_cost, 2), true) + td(fmt(en(energy), 2)) + td(fmt(fees, 2)) +
+                td(fmt(en(energy) + fees, 2), true) + "</tr>";
         });
         html += "</tbody></table></div>";
 
@@ -667,14 +676,19 @@
             "<thead><tr><th>Prąd wg stref</th><th>Strefa</th>" + th("Ciepło (kWh)") + th("Energia (zł)") +
             th("Opłaty (zł)") + th("Razem (zł)") + "</tr></thead><tbody>";
         variants.forEach(function (v) {
-            (f[v.key].cost.el_zones || []).forEach(function (z, i) {
+            zonesOf(f[v.key].cost).forEach(function (z, i) {
                 html += "<tr><td>" + (i ? "" : v.label) + "</td><td>" + z.name + "</td>" + td(fmt(z.kwh, 1)) +
                     td(fmt(en(z.energy), 2)) + td(fmt(z.fees, 2)) + td(fmt(en(z.energy) + z.fees, 2), true) + "</tr>";
             });
         });
         return html + "</tbody></table></div>" +
+            // przelacznik tylko przy taryfie wielostrefowej - stan w lowOnlyState (tabela rysowana od nowa)
+            (f.el_low ? '<label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px;color:var(--text)">' +
+                '<input type="checkbox" id="room-forecast-low"' + (lowOnly ? " checked" : "") + '> Prąd tylko w niskiej strefie (bateria)</label>' : "") +
             '<div class="settings-hint" style="padding-top:6px">Całe ciepło z gazu (sprawność kotła ' + fmt(f.efficiency_pct, 0) +
-            " %, " + fmt(f.gas_heat_price, 3) + " zł/kWh ciepła) albo całe z prądu (dogrzewacz, cena strefy w danej godzinie). " +
+            " %, " + fmt(f.gas_heat_price, 3) + " zł/kWh ciepła) albo całe z prądu (dogrzewacz, " +
+            (low ? "cały prąd w cenie strefy „" + low.name + "” – bateria ładowana w niskiej strefie zasila dogrzewacz o każdej porze). "
+                : "cena strefy w danej godzinie). ") +
             (deposit ? "Prąd: energia z depozytu (0 zł), w koszcie tylko opłaty zmienne – składniki strefy zależne od zużycia (dystrybucja itp.) z VAT. "
                 : "Prąd: energia – pełna cena energii strefy z VAT (bez depozytu), opłaty – składniki strefy zależne od zużycia (dystrybucja itp.) z VAT. ") +
             "Bez opłat stałych.</div>";
@@ -693,15 +707,22 @@
     var chart = document.getElementById("room-forecast-chart");
     var costs = document.getElementById("room-forecast-costs");
     var deposit = document.getElementById("room-forecast-deposit");
+    var lowOnlyState = false;     // przelacznik "Prad tylko w niskiej strefie" (w tabeli kosztow)
     var status = document.getElementById("room-forecast-status");
     var last = null;      // {f, variants} ostatniej odpowiedzi
     var seq = 0;          // starsze odpowiedzi (przy szybkich zmianach) pomijane
 
     function renderCosts() {
-        if (last) { costs.innerHTML = costTable(last.f, last.variants, deposit.checked); }
+        if (last) { costs.innerHTML = costTable(last.f, last.variants, deposit.checked, lowOnlyState && !!last.f.el_low); }
     }
 
     deposit.addEventListener("change", renderCosts);
+    costs.addEventListener("change", function (e) {
+        if (e.target && e.target.id === "room-forecast-low") {
+            lowOnlyState = e.target.checked;
+            renderCosts();
+        }
+    });
 
     function render(f, draft) {
         var variants = f.has_presence ? VARIANTS : [{ key: "present", label: "harmonogram", color: "var(--info)" }];
