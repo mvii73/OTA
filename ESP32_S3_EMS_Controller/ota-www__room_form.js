@@ -504,6 +504,15 @@
                 return;
             }
 
+            // strefa (ZM001.md 16.7): godziny z roznica zadanych ponad limit strefy - tylko informacja
+            var warn = res.zone_warnings || [];
+            if (warn.length) {
+                alert("Zapisano. Uwaga – w strefie różnica zadanych przekracza limit strefy:\n\n" +
+                    warn.map(function (w) { return w.room + ": " + w.text; }).join("\n") +
+                    "\n\nPomieszczenia w strefie wymieniają ciepło przez otwarte przejścia – przy dużej różnicy " +
+                    "cieplejsze z nich może nie dochodzić do zadanej.");
+            }
+
             window.location.href = "/config/rooms";
         }).catch(function () {
             setStatus("Błąd zapisu.", true);
