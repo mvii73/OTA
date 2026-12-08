@@ -269,6 +269,13 @@
         var on = rooms.filter(function (r) { return r.tau_on || r.k_on; }).length;
         var when = st.at ? "Ostatnie przeliczenie " + esc(st.at) + ", archiwum " + (st.days || 0) + " dni (z danymi o wołaniu o grzanie: " +
             (st.call_days || 0) + ")." : "";
+        // rozbieg dogrzewacza (ems/room_learn.py::heater_ramp()) - nagrzewanie planowane startuje o ten czas wczesniej
+        var ramp = st.heater_ramp;
+        if (st.at) {
+            when += ramp ? " Rozbieg dogrzewacza: " + fmt(ramp.min_per_c, 1) + " min na 1 °C zasilania, po 30 min ok. " +
+                fmt(ramp.reach_c, 1) + " °C (" + ramp.n + " startów) – nagrzewanie planowane startuje wcześniej o czas podgrzania wody w obiegu."
+                : " Rozbieg dogrzewacza: za mało startów przy zimnej wodzie w archiwum – bez wcześniejszego startu.";
+        }
         if (!reasons.length) {
             host.innerHTML = "<section class=\"info-banner info-banner-success\"><div class=\"info-banner-icon\">✓</div><div>" +
                 "<strong>Nauka modelu pomieszczeń działa</strong><p>Stygnięcie i nagrzewanie wszystkich pomieszczeń z archiwum. " + when + "</p></div></section>";

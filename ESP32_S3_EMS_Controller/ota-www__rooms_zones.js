@@ -119,6 +119,8 @@
             '<div class="zone-head">' +
             '<input class="zone-name" data-field="name" data-index="' + index + '" value="' + esc(zone.name) + '" aria-label="Nazwa strefy">' +
             '<label class="zone-limit">Limit różnicy <input type="number" min="0" max="5" step="0.5" data-field="max_diff_c" data-index="' + index + '" value="' + esc(zone.max_diff_c) + '"> °C</label>' +
+            '<label class="zone-limit" title="Gdy pomieszczenie strefy grzeje, pozostałe (z głowicą EMS) dostają zadaną nie niższą niż jego zadana minus limit">' +
+            '<input type="checkbox" data-field="shared_heating" data-index="' + index + '"' + (zone.shared_heating ? " checked" : "") + '> Wspólne grzanie</label>' +
             '<button type="button" class="maintenance-button maintenance-button-danger" data-remove-zone="' + index + '">Usuń strefę</button>' +
             '</div>' +
             '<div class="zone-drop" data-zone="' + index + '">' + (zone.rooms.length ? zone.rooms.map(chip).join("") :
@@ -219,7 +221,8 @@
         if (!f || i === null) { return; }
         var z = state.zones[parseInt(i, 10)];
         if (!z) { return; }
-        z[f] = f === "max_diff_c" ? (e.target.value === "" ? 1 : parseFloat(String(e.target.value).replace(",", "."))) : e.target.value;
+        z[f] = f === "shared_heating" ? e.target.checked
+            : (f === "max_diff_c" ? (e.target.value === "" ? 1 : parseFloat(String(e.target.value).replace(",", "."))) : e.target.value);
         markDirty();
         render();
     });

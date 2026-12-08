@@ -122,6 +122,17 @@
         return { title: SMOOTH[kind] + (src ? ": " + src : ""), color: COLOR.blue, name: "airwave" };
     }
 
+    // zadana podniesiona przez wspolne grzanie strefy (ems/rooms_heating.py::zone_shared()) - ogniwo
+    // lancucha; tooltip - strefa, pomieszczenie grzejace i jego zadana
+    function zoneIcon(r) {
+        var z = r.raw.zone_shared;
+        if (!z) { return null; }
+        return {
+            title: "Wspólne grzanie strefy " + z.zone + ": grzeje " + z.room + " (" + fmt(z.temp, 1, " °C") + ")",
+            color: COLOR.green, name: "link"
+        };
+    }
+
     // niska bateria urzadzenia pomieszczenia (ems/device_alerts.py::room_battery()): prawie pusta
     // (do 20%) - zolta, pusta (do 5%) - czerwona; tooltip - urzadzenie i poziom
     function batteryIcon(b) {
@@ -135,7 +146,7 @@
 
     // ikony stanu w jednej grupie (to samo miejsce w kaflu), kazda z wlasnym tooltipem
     function roomIcons(r) {
-        var icons = [presenceIcon(r.presence), manualIcon(r), smoothIcon(r), humidIcon(r), batteryIcon(r.raw.battery)].filter(Boolean);
+        var icons = [presenceIcon(r.presence), manualIcon(r), smoothIcon(r), zoneIcon(r), humidIcon(r), batteryIcon(r.raw.battery)].filter(Boolean);
         if (!icons.length) { return ""; }
         return "<span class=\"hh-room-icons\">" + icons.map(function (i) {
             return "<span class=\"material-symbols-rounded hh-icon" + (i.cls ? " " + i.cls : "") + "\" role=\"img\" style=\"color:" + i.color + "\" title=\"" +
