@@ -575,10 +575,10 @@
 
     // ---------- widok ----------
 
-    // tab: "co" | "cwu" | "charts"; chart: historia dla chart.hours pobrana o chart.at
+    // tab: "co" | "cwu" | "charts" | "report"; report: {date, at, data} raportu dobowego; chart: historia dla chart.hours pobrana o chart.at
     // boostBusy / pumpBusy: napis przycisku grzania wody / pompy cyrkulacyjnej w czasie wysylania
     // (odswiezanie go nie nadpisuje)
-    var state = { heating: null, water: null, circulation: null, popup: null, tab: "co", chart: null, boostBusy: null, pumpBusy: null, gasBusy: null };
+    var state = { heating: null, water: null, circulation: null, popup: null, tab: "co", chart: null, report: null, boostBusy: null, pumpBusy: null, gasBusy: null };
 
     function sectionHeader(title, note) {
         return "<div class=\"hh-head\"><span class=\"hh-title\">" + esc(title) + "</span>" + (note ? "<span class=\"hh-note\">" + esc(note) + "</span>" : "") + "</div>";
@@ -1178,9 +1178,87 @@
             .catch(function () { body.textContent = "Nie udało się pobrać historii."; });
     }
 
+
+    // ---------- raport dobowy (GET /heating/report, ems/heating_history.py::daily_report()) ----------
+    // dzien z archiwum (7 dni); dzisiejszy - ponownie najwyzej co CHART_REFRESH_MS
+    function reportDate() { return el("hh-report-date").value || todayText(); }
+
+    function loadReport() {
+        var date = reportDate(), r = state.report;
+        if (r && r.date === date && (date !== todayText() || Date.now() - r.at < CHART_REFRESH_MS)) { return Promise.resolve(); }
+        if (!r || r.date !== date) { el("hh-report").innerHTML = '<div class="hh-empty">Wczytywanie…</div>'; }
+        return api("/heating/report?date=" + date).then(function (d) {
+            if (date !== reportDate()) { return; }
+            state.report = { date: date, at: Date.now(), data: d };
+            renderReport();
+        }).catch(function () { el("hh-report").innerHTML = '<div class="hh-empty">Nie udało się pobrać raportu.</div>'; });
+    }
+
+    function reportTable(head, rows) {
+        return '<div class="history-measurements-wrapper" style="margin-top:10px"><table class="history-measurements"><thead><tr>' +
+            head.map(function (h, i) { return '<th' + (i ? ' class="align-right"' : '') + '>' + h + '</th>'; }).join("") +
+            '</tr></thead><tbody>' + rows.map(function (row) {
+                return '<tr>' + row.map(function (c, i) { return '<td' + (i ? ' class="align-right"' : '') + '>' + c + '</td>'; }).join("") + '</tr>';
+            }).join("") + '</tbody></table></div>';
+    }
+
+    function num(v, d) { return v === null || v === undefined ? "–" : Number(v).toFixed(d).replace(".", ","); }
+
+    function renderReport() {
+        var d = state.report && state.report.data, box = el("hh-report");
+        if (!d) { return; }
+        if (d.error) { box.innerHTML = '<div class="hh-empty">Błąd raportu: ' + esc(d.error) + '</div>'; return; }
+        if (d.days && d.days.length) { el("hh-report-date").min = d.days[0]; }
+        if (!d.samples) { box.innerHTML = '<div class="hh-empty">Brak danych z tego dnia w archiwum.</div>'; return; }
+
+        var b = d.burner, s = d.sources, sup = d.supply, lim = d.limits;
+        var counted = b.starts !== null;
+        var html = reportTable(["Palnik i gaz", "Wartość"], [
+            ["Starty palnika", counted ? b.starts : "brak licznika (dzień sprzed v1.0.46)"],
+            ["Krótkie cykle (< " + b.short_min + " min)", counted ? b.short : "–"],
+            ["Czas płomienia", num(b.flame_h, 1) + " h"],
+            ["Średni cykl", b.avg_cycle_min !== null ? num(b.avg_cycle_min, 0) + " min" : "–"],
+            ["Gaz (CO + CWU)", num(b.gas_kwh, 1) + " kWh · " + num(b.gas_m3, 2) + " m³ · " + num(b.gas_pln, 2) + " zł"]
+        ]);
+        if (counted && b.starts_by_hour) {
+            var busy = [];
+            b.starts_by_hour.forEach(function (c, h) { if (c) { busy.push((h < 10 ? "0" : "") + h + ":00 – " + c); } });
+            html += '<div class="settings-hint" style="padding-top:6px">Starty wg godzin: ' + (busy.length ? busy.join(", ") : "brak") + '</div>';
+        }
+        var srcRows = [
+            ["Kocioł gazowy", num(s.boiler_h, 1) + " h"],
+            ["Dogrzewacz", num(s.heater_h, 1) + " h"]
+        ];
+        if (s.cheap_hours) {
+            srcRows.push(["W najtańszej strefie: kocioł / dogrzewacz", num(s.cheap_boiler_h, 1) + " h / " + num(s.cheap_heater_h, 1) + " h"]);
+        }
+        srcRows.push(["Przełączenia kocioł ↔ dogrzewacz", s.switches]);
+        srcRows.push(["Płomień bez zapotrzebowania CO (w tym CWU gazem)", s.flame_no_demand_min + " min"]);
+        srcRows.push(["Skoki zadanego zasilania ≥ " + num(sup.jump_c, 0) + " °C w " + sup.jump_min + " min",
+            sup.jumps.length ? sup.jumps.map(function (j) { return j.at + " (" + num(j.from, 0) + "→" + num(j.to, 0) + " °C)"; }).join(", ") : "0"]);
+        srcRows.push(["Zadane zasilanie: średnio / maks.", num(sup.avg, 1) + " / " + num(sup.max, 1) + " °C"]);
+        html += reportTable(["Źródła i zasilanie", "Wartość"], srcRows);
+
+        html += reportTable(["Pomieszczenie", "Początek zakresu", "Za zimno", "Za ciepło", "Zmiany zadanej"],
+            d.rooms.map(function (r) {
+                var ranges = r.ranges.length ? r.ranges.map(function (g) {
+                    var res = g.delay_min === 0 ? "na czas" : (g.delay_min === null ? "nie osiągnięto" : "+" + g.delay_min + " min");
+                    return g.from + " " + num(g.required, 1) + " °C: " + res + " (było " + num(g.at_start, 1) + " °C)";
+                }).join("<br>") : "–";
+                return [esc(r.name), ranges, r.cold_min + " min", r.warm_min + " min", r.changes];
+            }));
+        html += '<div class="settings-hint" style="padding-top:6px">Kryteria z ZM001.md (rozdz. 12). Starty palnika - licznik ze sterownika ' +
+            'kotła (próbki co ok. 15 s); źródła, zasilanie i pomieszczenia - z archiwum co ' + Math.round(d.step_s / 60) + ' min. ' +
+            '„Na czas” - na początku zakresu temperatura co najmniej zadana − ' + num(lim.ontime_c, 1) + ' °C (zadana z archiwum, ' +
+            'z obecnością i nagrzewaniem planowanym). „Za zimno” - poniżej zadanej o ponad ' + num(lim.cold_c, 1) + ' °C, ' +
+            '„Za ciepło” - powyżej o ponad ' + num(lim.warm_c, 1) + ' °C (z histerezą i nagrzewaniem, przez całą dobę).</div>';
+        box.innerHTML = html;
+    }
+
     // tylko widoczna zakladka; po kolei, nie rownolegle - serwer na ESP32 obsluguje jedno zadanie naraz
     function load() {
         if (state.tab === "charts") { return loadChart(); }
+        if (state.tab === "report") { return loadReport(); }
         if (state.tab === "cwu") {
             return api("/display/waterHeater").then(function (d) { state.water = d; renderWater(); })
                 .catch(function () {})
@@ -1191,7 +1269,7 @@
     }
 
     function showTab(tab) {
-        if (["co", "cwu", "charts"].indexOf(tab) < 0) { tab = "co"; }
+        if (["co", "cwu", "charts", "report"].indexOf(tab) < 0) { tab = "co"; }
         state.tab = tab;
         Array.prototype.forEach.call(document.querySelectorAll("#hh-tabs .dev-tab"), function (btn) {
             var active = btn.getAttribute("data-tab") === tab;
@@ -1238,6 +1316,12 @@
         if (!el("hh-heating")) { return; }
         document.addEventListener("click", onClick);
         initChartControls();
+        var reportInp = el("hh-report-date");
+        reportInp.value = reportInp.max = todayText();
+        reportInp.addEventListener("change", function () {
+            if (!reportInp.value || reportInp.value > todayText()) { reportInp.value = todayText(); }
+            loadReport();
+        });
         el("hh-tabs").addEventListener("click", function (e) {
             var btn = e.target.closest && e.target.closest(".dev-tab");
             if (!btn || btn.getAttribute("data-tab") === state.tab) { return; }
