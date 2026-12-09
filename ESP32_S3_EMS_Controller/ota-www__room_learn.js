@@ -147,25 +147,7 @@
     var PHASES = { close: "zamykanie głowic EMS", heat: "grzanie dogrzewaczem", cool: "stygnięcie (pompa pracuje)" };
     var rtTimer = null;
 
-    function renderTest(d) {
-        var run = d.running, res = d.result;
-        el("rt-start").hidden = !!run;
-        el("rt-stop").hidden = !run;
-        if (run) {
-            var l = run.last || {};
-            var open = Object.keys(run.valves || {}).filter(function (k) { return run.valves[k] > 0; })
-                .map(function (k) { return esc(k) + " " + run.valves[k] + " %"; });
-            el("rt-status").innerHTML = "<b>Trwa pomiar</b> (od " + esc(run.started) + "): " + PHASES[run.phase] + ", " +
-                run.phase_min + " z " + run.phase_max_min + " min. Dogrzewacz " + fmt(l.supply_c, 1) + " / " + fmt(l.return_c, 1) +
-                " °C, moc " + fmt(l.power_kw, 2, " kW") + ", pomieszczenia średnio " + fmt(l.room_c, 1, " °C") + ". " +
-                (open.length ? "<span style=\"color:#b45309\">Otwarte zawory: " + open.join(", ") + "</span>" : "Zawory głowic EMS zamknięte.") +
-                (run.note ? " <span style=\"color:#b45309\">" + esc(run.note) + "</span>" : "");
-        } else {
-            el("rt-status").innerHTML = res ? "Ostatni pomiar " + esc(res.started) + "–" + esc(res.ended) +
-                (res.aborted ? " (przerwany)" : "") + "." : "Pomiaru jeszcze nie było.";
-        }
-        if (!res) { el("rt-result").innerHTML = ""; return; }
-        if (res.error) { el("rt-result").innerHTML = "<div class=\"settings-hint\">Bez wyniku: " + esc(res.error) + ".</div>"; return; }
+    function resultTables(res) {
         var html = table(["Wynik", "Wartość"], [
             ["Grzejniki niesterowane z rurami", "<b>" + res.ua_w_k + " W/K</b> (na 1 °C różnicy woda − pomieszczenia)"],
             ["Pojemność cieplna obiegu", fmt(res.capacity_kwmin_k, 1) + " kW·min/K (ok. " + res.water_kg + " kg wody)"],
@@ -176,9 +158,61 @@
         html += table(["Średnia temperatura wody w obiegu", "Moc grzejników niesterowanych z rurami"], (res.at || []).map(function (a) {
             return [fmt(a.water_c, 0, " °C") + " (zasilanie ok. " + fmt(a.water_c + 2, 0, " °C") + ")", fmt(a.kw, 2, " kW")];
         }));
-        if (res.warning || res.note) {
-            html += "<div class=\"settings-hint\" style=\"color:#b45309\">" + esc([res.note, res.warning].filter(Boolean).join("; ")) + "</div>";
+        return html;
+    }
+
+    // kalibracje grzejnikow z glowica EMS (pomiar z otwarta tylko jego glowica minus pomiar bazowy)
+    function calibratedTable(d) {
+        var keys = Object.keys(d.calibrated || {});
+        if (!keys.length) { return ""; }
+        return "<div style=\"height:10px\"></div><b>Skalibrowane grzejniki</b>" + table(["Grzejnik", "Pomiar", "UA", "Moc 75/65/20 z pomiaru", "Moc nominalna", "Woda", ""],
+            keys.map(function (k) {
+                var r = d.calibrated[k];
+                if (r.error) { return [esc(r.name || k), esc(r.started), "–", "–", "–", "–", esc(r.error)]; }
+                return [esc(r.name || k), esc(r.started), r.rad_ua_w_k != null ? r.rad_ua_w_k + " W/K" : "–",
+                    r.rad_power_75_w != null ? "<b>" + r.rad_power_75_w + " W</b>" : "–",
+                    r.power_nominal_w ? r.power_nominal_w + " W" : "–",
+                    r.rad_water_kg != null ? r.rad_water_kg + " kg" : "–",
+                    esc([r.note, r.warning].filter(Boolean).join("; "))];
+            })) + "<div class=\"settings-hint\">Moc z pomiaru przeliczona na 75/65/20 (wykładnik 1,3) do porównania z nominalną lub z wymiarów. " +
+            "Woda - pojemność grzejnika (różnica pojemności obiegu), szacunek z dużym rozrzutem.</div>";
+    }
+
+    function renderTest(d) {
+        var run = d.running, res = d.result;
+        el("rt-start").hidden = !!run;
+        el("rt-target").hidden = !!run;
+        el("rt-stop").hidden = !run;
+        var sel = el("rt-target"), keep = sel.value;
+        sel.innerHTML = "<option value=\"\">Pomiar bazowy - wszystkie głowice EMS zamknięte</option>" + (d.radiators || []).map(function (r) {
+            return "<option value=\"" + esc(r.key) + "\">Kalibracja: " + esc(r.name) + "</option>";
+        }).join("");
+        sel.value = keep;
+        if (run) {
+            var l = run.last || {};
+            var open = Object.keys(run.valves || {}).filter(function (k) { return run.valves[k] > 0; })
+                .map(function (k) { return esc(k) + " " + run.valves[k] + " %"; });
+            el("rt-status").innerHTML = "<b>Trwa " + (run.target ? "kalibracja: " + esc(run.target) : "pomiar bazowy") + "</b> (od " + esc(run.started) + "): " +
+                (run.target ? (run.sel_open ? "głowica kalibrowana otwarta, " : "<span style=\"color:#b45309\">głowica kalibrowana nie zgłasza otwarcia</span>, ") : "") +
+                PHASES[run.phase] + ", " +
+                run.phase_min + " z " + run.phase_max_min + " min. Dogrzewacz " + fmt(l.supply_c, 1) + " / " + fmt(l.return_c, 1) +
+                " °C, moc " + fmt(l.power_kw, 2, " kW") + ", pomieszczenia średnio " + fmt(l.room_c, 1, " °C") + ". " +
+                (open.length ? "<span style=\"color:#b45309\">Otwarte zawory: " + open.join(", ") + "</span>" : "Zawory głowic EMS zamknięte.") +
+                (run.note ? " <span style=\"color:#b45309\">" + esc(run.note) + "</span>" : "");
+        } else {
+            var base = d.base;
+            el("rt-status").innerHTML = base ? "Pomiar bazowy " + esc(base.started) + "–" + esc(base.ended) +
+                (base.aborted ? " (przerwany)" : "") + "." : "Pomiaru bazowego jeszcze nie było - zrób go przed kalibracją grzejników.";
         }
+        var base = d.base, html = "";
+        if (base && base.error) { html += "<div class=\"settings-hint\">Pomiar bazowy bez wyniku: " + esc(base.error) + ".</div>"; }
+        else if (base) {
+            html += "<b>Pomiar bazowy</b> (wszystkie głowice EMS zamknięte)" + resultTables(base);
+            if (base.warning || base.note) {
+                html += "<div class=\"settings-hint\" style=\"color:#b45309\">" + esc([base.note, base.warning].filter(Boolean).join("; ")) + "</div>";
+            }
+        }
+        html += calibratedTable(d);
         el("rt-result").innerHTML = html;
     }
 
@@ -191,14 +225,18 @@
     }
 
     function sendTest(action) {
-        fetch("/heating/radiator-test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: action }) })
+        var body = { action: action };
+        if (action === "start" && el("rt-target").value) { body.radiator = el("rt-target").value; }
+        fetch("/heating/radiator-test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
             .then(function (r) { return r.json(); })
             .then(function (res) { if (res && res.ok === false) { window.alert(res.message || res.error); } loadTest(); })
             .catch(function () { window.alert("Brak odpowiedzi kontrolera."); });
     }
 
     el("rt-start").addEventListener("click", function () {
-        if (window.confirm("Pomiar trwa ok. 1 h: głowice EMS zamknięte, kocioł i zasobnik zablokowane. Rozpocząć?")) { sendTest("start"); }
+        var cal = el("rt-target").value;
+        if (window.confirm((cal ? "Kalibracja grzejnika trwa ok. 1 h: otwarta tylko jego głowica, pozostałe zamknięte" :
+            "Pomiar trwa ok. 1 h: głowice EMS zamknięte") + ", kocioł i zasobnik zablokowane. Rozpocząć?")) { sendTest("start"); }
     });
     el("rt-stop").addEventListener("click", function () {
         if (window.confirm("Przerwać pomiar? Wynik policzy się z dotychczasowych próbek, o ile wystarczą.")) { sendTest("stop"); }
