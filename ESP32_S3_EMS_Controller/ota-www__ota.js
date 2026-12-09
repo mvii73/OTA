@@ -191,7 +191,7 @@
             manifest.commit === latest.commit &&
             Array.isArray(manifest.files) && manifest.files.length > 0 &&
             Array.isArray(manifest.remove) &&
-            manifest.files.length + manifest.remove.length <= 400 &&
+            manifest.files.length + manifest.remove.length <= 500 &&   // jak tools/build_ota.py i core/ota.py::MAX_FILES
             manifest.files.every(function (f) {
                 return f && typeof f.path === "string" && pathRe.test(f.path) &&
                     f.path.indexOf("..") < 0 && f.path !== "config.py" &&
