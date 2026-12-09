@@ -58,6 +58,13 @@
         "temp_out_of_range": "Temperatura musi być w przedziale 5–30 °C.",
         "free_radiator_temp_required": "Wybierz pozycję niesterowanej głowicy.",
         "free_radiator_pos_invalid": "Nieprawidłowa pozycja niesterowanej głowicy.",
+        "radiators_invalid": "Nieprawidłowa lista grzejników.",
+        "radiator_control_invalid": "Wybierz sterowanie grzejnika.",
+        "radiator_trv_required": "Wybierz głowicę EMS dla grzejnika z głowicą EMS.",
+        "radiator_trv_duplicate": "Ta sama głowica wybrana przy dwóch grzejnikach.",
+        "radiator_size_invalid": "Nieprawidłowe wymiary grzejnika.",
+        "radiator_power_invalid": "Moc nominalna grzejnika poza zakresem 50-10000 W.",
+        "radiator_valve_invalid": "Otwarcie zaworu poza zakresem 0-100 %.",
         "invalid_presence_min": "Obecność: podaj liczbę minut 0–8640.",
         "presence_sensor_required": "Zakres harmonogramu z kontrolą obecności wymaga czujnika obecności (Konfiguracja pomieszczenia) - wybierz czujnik albo ustaw obecność 0 w harmonogramie.",
         "invalid_manual_hold": "Tryb ręczny: podaj liczbę minut 0–1440.",
@@ -194,21 +201,10 @@
         var nameInput = el("room-name");
         var tempSelect = el("room-temp-sensor");
         var presenceSelect = el("room-presence-sensor");
-        var thermostatSelect = el("room-thermostat");
         var heaterSelect = el("room-heater");
         var manualHoldInput = el("room-manual-hold");
         var volumeInput = el("room-volume");
-        var freeRadiator = el("room-free-radiator");
-        var freeTempInput = el("room-free-temp");
-
-        function updateFreeRadiator() {
-            el("room-free-temp-row").hidden = !freeRadiator.checked;
-        }
-
-        freeRadiator.addEventListener("change", function () {
-            if (freeRadiator.checked && freeTempInput.value === "") { freeTempInput.value = "3"; }
-            updateFreeRadiator();
-        });
+        var thermostatOptions = [];     // glowice Zigbee do wyboru w grzejnikach: [{id, name}]
         var humidityEnabled = el("room-humidity-enabled");
         var humiditySelect = el("room-humidity-sensor");
         var maxTempInput = el("room-max-temp");
@@ -265,10 +261,10 @@
                     return NO_PRESENCE_KINDS.indexOf(sensors[id].kind) === -1;
                 }).map(function (id) { return { id: id, name: sensors[id].name }; }), "– brak –");
 
-                fillSelect(thermostatSelect, Object.keys(devices).filter(function (id) {
+                thermostatOptions = Object.keys(devices).filter(function (id) {
                     var d = devices[id];
                     return d.kind === "zigbee" && THERMOSTAT_TYPES.indexOf(zigbeeTypes[d.ieee]) !== -1;
-                }).map(function (id) { return { id: id, name: devices[id].name }; }), "– brak –");
+                }).map(function (id) { return { id: id, name: devices[id].name }; });
 
                 // urzadzenie grzewcze - dowolne ON/OFF, bez glowic termostatycznych
                 fillSelect(heaterSelect, Object.keys(devices).filter(function (id) {
@@ -278,35 +274,121 @@
             });
         }
 
-        // KOLEJNE GLOWICE (kilka grzejnikow, "thermostat_device_ids") - wiersze z lista jak
-        // "Termostat" (opcje kopiowane z niej) i przyciskiem "Usuń"
-        var extraBox = el("room-thermostat-extra");
+        // GRZEJNIKI (storage/rooms_store.py "radiators") - karta na grzejnik, pola wg typu i sterowania
+        var radBox = el("room-radiators");
+        var PANEL = { "11": [1030, 2.9], "21": [1380, 5.0], "22": [1680, 5.8], "33": [2430, 8.6] };
+        var KNOBS = [[0, "* (ok. 7 °C)"], [1, "1 (ok. 12 °C)"], [1.5, "1,5 (ok. 14 °C)"], [2, "2 (ok. 16 °C)"], [2.5, "2,5 (ok. 18 °C)"],
+            [3, "3 (ok. 20 °C)"], [3.5, "3,5 (ok. 22 °C)"], [4, "4 (ok. 24 °C)"], [4.5, "4,5 (ok. 26 °C)"], [5, "5 (ok. 28 °C)"]];
 
-        function addThermostat(value) {
-            var row = document.createElement("div");
-            row.className = "settings-row";
-            row.innerHTML = "<div class=\"settings-row-text\"><label>Kolejna głowica</label></div>" +
-                "<div style=\"display:flex;gap:8px;align-items:center\"><select class=\"room-thermostat-extra\"></select>" +
-                "<button type=\"button\" class=\"maintenance-button maintenance-button-secondary maintenance-button-danger\">Usuń</button></div>";
-            var select = row.querySelector("select");
-            select.innerHTML = thermostatSelect.innerHTML;
-            setSelectValue(select, value);
-            select.addEventListener("change", function () { updateHeaterAlert(); updateTrvSource(); });
-            row.querySelector("button").addEventListener("click", function () {
-                row.remove();
-                updateHeaterAlert();
-                updateTrvSource();
-            });
-            extraBox.appendChild(row);
+        function num(v) { return v === "" || v == null ? null : parseFloat(String(v).replace(",", ".")); }
+
+        // jak storage/rooms_store.py::radiator_estimate()
+        function estimate(r) {
+            var h = r.height_mm;
+            if (r.type === "cast_iron") {
+                if (!r.sections || !h) { return null; }
+                return [Math.round(r.sections * 110 * h / 500), Math.round(r.sections * 1.1 * h / 500 * 10) / 10];
+            }
+            var spec = PANEL[r.panel_type];
+            if (!spec || !h || !r.length_mm) { return null; }
+            var m = r.length_mm / 1000 * h / 600;
+            return [Math.round(spec[0] * m), Math.round(spec[1] * m * 10) / 10];
         }
 
-        el("room-thermostat-add").addEventListener("click", function () { addThermostat(""); });
+        function row(label, control, hint) {
+            return "<div class=\"settings-row\"><div class=\"settings-row-text\"><label>" + label + "</label>" +
+                (hint ? "<div class=\"settings-hint\">" + hint + "</div>" : "") + "</div>" + control + "</div>";
+        }
 
-        // wszystkie wybrane glowice bez powtorzen, pierwsza - glowna
+        function options(list, value) {
+            return list.map(function (o) {
+                return "<option value=\"" + escapeHtml(o[0]) + "\"" + (String(o[0]) === String(value) ? " selected" : "") + ">" + escapeHtml(o[1]) + "</option>";
+            }).join("");
+        }
+
+        function addRadiator(r) {
+            r = r || { type: "panel", control: thermostatOptions.length ? "trv" : "manual", knob: 3 };
+            var card = document.createElement("div");
+            card.className = "room-radiator";
+            card.style.cssText = "border:1px solid var(--border, #e3e7eb); border-radius:10px; padding:4px 12px; margin:8px 0";
+            card.dataset.id = r.id || "";
+            var trvList = [["", "– wybierz –"]].concat(thermostatOptions.map(function (o) { return [o.id, o.name || o.id]; }));
+            if (r.device_id && !thermostatOptions.some(function (o) { return o.id === r.device_id; })) { trvList.push([r.device_id, r.device_id + " (brak)"]); }
+            card.innerHTML =
+                "<div class=\"settings-row\" style=\"border:0\"><div class=\"settings-row-text\"><b class=\"rad-title\"></b></div>" +
+                "<button type=\"button\" class=\"maintenance-button maintenance-button-secondary maintenance-button-danger rad-remove\">Usuń</button></div>" +
+                row("Typ", "<select class=\"rad-type\">" + options([["panel", "stalowy płytowy (blaszak)"], ["cast_iron", "żeliwny"]], r.type) + "</select>") +
+                "<div class=\"rad-panel\">" +
+                row("Typ płyty", "<select class=\"rad-panel-type\">" + options([["", "–"], ["11", "11"], ["21", "21"], ["22", "22"], ["33", "33"]], r.panel_type || "") + "</select>") +
+                row("Długość (mm)", "<input type=\"number\" class=\"rad-length\" min=\"200\" max=\"4000\" step=\"10\" value=\"" + (r.length_mm || "") + "\">") +
+                "</div><div class=\"rad-cast\">" +
+                row("Liczba sekcji", "<input type=\"number\" class=\"rad-sections\" min=\"1\" max=\"60\" step=\"1\" value=\"" + (r.sections || "") + "\">") +
+                "</div>" +
+                row("Wysokość (mm)", "<input type=\"number\" class=\"rad-height\" min=\"150\" max=\"1500\" step=\"10\" value=\"" + (r.height_mm || "") + "\">") +
+                row("Moc nominalna (W)", "<input type=\"number\" class=\"rad-power\" min=\"50\" max=\"10000\" step=\"10\" value=\"" + (r.power_w || "") + "\">",
+                    "<span class=\"rad-est\"></span>") +
+                row("Sterowanie", "<select class=\"rad-control\">" + options([["trv", "głowica EMS"], ["manual", "głowica ręczna"], ["none", "brak głowicy"]], r.control) + "</select>") +
+                "<div class=\"rad-trv\">" +
+                row("Głowica", "<select class=\"rad-device\">" + options(trvList, r.device_id || "") + "</select>") +
+                row("Temperatura sterująca", "<select class=\"rad-source\">" + options([["sensor", "czujnik w pomieszczeniu"], ["internal", "czujnik głowicy"]], r.temp_source || "sensor") + "</select>",
+                    "Czujnik w pomieszczeniu - EMS wysyła jego odczyt do głowicy (wymaga czujnika temperatury pomieszczenia).") +
+                "</div><div class=\"rad-manual\">" +
+                row("Pozycja pokrętła", "<select class=\"rad-knob\">" + options(KNOBS, r.knob != null ? r.knob : 3) + "</select>") +
+                "</div><div class=\"rad-none\">" +
+                row("Otwarcie zaworu (%)", "<input type=\"number\" class=\"rad-valve\" min=\"0\" max=\"100\" step=\"5\" value=\"" + (r.valve_pct != null ? r.valve_pct : 100) + "\">",
+                    "Stałe otwarcie zaworu (nakrętka / zawór bez głowicy), np. 100 % albo 25 %.") +
+                "</div>";
+            function q(cls) { return card.querySelector("." + cls); }
+            function update() {
+                var cast = q("rad-type").value === "cast_iron";
+                q("rad-panel").hidden = cast;
+                q("rad-cast").hidden = !cast;
+                var c = q("rad-control").value;
+                q("rad-trv").hidden = c !== "trv";
+                q("rad-manual").hidden = c !== "manual";
+                q("rad-none").hidden = c !== "none";
+                var e = estimate(readRadiator(card));
+                q("rad-est").textContent = e ? "Z wymiarów ok. " + e[0] + " W, ok. " + String(e[1]).replace(".", ",") + " l wody (75/65/20, szacunek). Puste = z wymiarów." :
+                    "Puste = z wymiarów (typ i wymiary).";
+                renumber();
+                updateHeaterAlert();
+            }
+            card.addEventListener("change", update);
+            card.addEventListener("input", update);
+            q("rad-remove").addEventListener("click", function () { card.remove(); renumber(); updateHeaterAlert(); });
+            radBox.appendChild(card);
+            update();
+        }
+
+        function readRadiator(card) {
+            function q(cls) { return card.querySelector("." + cls); }
+            var type = q("rad-type").value, control = q("rad-control").value;
+            var r = { id: card.dataset.id || null, type: type, control: control, height_mm: num(q("rad-height").value), power_w: num(q("rad-power").value) };
+            if (type === "cast_iron") { r.sections = num(q("rad-sections").value); }
+            else { r.panel_type = q("rad-panel-type").value || null; r.length_mm = num(q("rad-length").value); }
+            if (control === "trv") { r.device_id = q("rad-device").value || null; r.temp_source = q("rad-source").value; }
+            else if (control === "manual") { r.knob = parseFloat(q("rad-knob").value); }
+            else { r.valve_pct = num(q("rad-valve").value); }
+            return r;
+        }
+
+        function radiators() {
+            return Array.prototype.map.call(radBox.querySelectorAll(".room-radiator"), readRadiator);
+        }
+
+        function renumber() {
+            Array.prototype.forEach.call(radBox.querySelectorAll(".room-radiator"), function (card, i) {
+                card.querySelector(".rad-title").textContent = "Grzejnik " + (i + 1);
+            });
+        }
+
+        el("room-radiator-add").addEventListener("click", function () { addRadiator(null); });
+
+        // glowice EMS z grzejnikow (bez powtorzen), pierwsza - glowna
         function thermostatIds() {
             var ids = [];
-            [thermostatSelect].concat(Array.prototype.slice.call(extraBox.querySelectorAll("select"))).forEach(function (s) {
-                if (s.value && ids.indexOf(s.value) === -1) { ids.push(s.value); }
+            radiators().forEach(function (r) {
+                if (r.control === "trv" && r.device_id && ids.indexOf(r.device_id) === -1) { ids.push(r.device_id); }
             });
             return ids;
         }
@@ -320,25 +402,8 @@
             heaterAlert.hidden = !(heaterSelect.value && !thermostatIds().length && !tempSelect.value);
         }
 
-        [heaterSelect, thermostatSelect, tempSelect].forEach(function (select) {
+        [heaterSelect, tempSelect].forEach(function (select) {
             select.addEventListener("change", updateHeaterAlert);
-        });
-
-        // "Temperatura sterująca termostatem": wybor tylko z czujnikiem temperatury i termostatem -
-        // inaczej glowica zawsze wg wlasnego czujnika (pokazane, ale wyszarzone);
-        // zapamietany wybor wraca po ponownym wybraniu czujnika
-        var trvSourceSelect = el("room-trv-temp-source");
-        var trvSource = "sensor";
-
-        function updateTrvSource() {
-            var choice = !!(tempSelect.value && thermostatIds().length);
-            trvSourceSelect.disabled = !choice;
-            trvSourceSelect.value = choice ? trvSource : "internal";
-        }
-
-        trvSourceSelect.addEventListener("change", function () { trvSource = trvSourceSelect.value; });
-        [thermostatSelect, tempSelect].forEach(function (select) {
-            select.addEventListener("change", updateTrvSource);
         });
 
         // redukcja wilgotnosci wylaczona - pola progu i histerezy wyszarzone
@@ -353,31 +418,18 @@
             nameInput.value = room.name || "";
             setSelectValue(tempSelect, room.temp_sensor_id);
             setSelectValue(presenceSelect, room.presence_sensor_id);
-            var trvIds = Array.isArray(room.thermostat_device_ids) ? room.thermostat_device_ids
-                : (room.thermostat_device_id ? [room.thermostat_device_id] : []);
-            setSelectValue(thermostatSelect, trvIds[0]);
-            extraBox.innerHTML = "";
-            trvIds.slice(1).forEach(addThermostat);
+            radBox.innerHTML = "";
+            (room.radiators || []).forEach(addRadiator);
             setSelectValue(heaterSelect, room.heater_device_id);
             manualHoldInput.value = room.manual_hold_min != null ? room.manual_hold_min : 120;
             volumeInput.value = room.volume_m3 != null ? room.volume_m3 : "";
-            freeRadiator.checked = !!room.free_radiator;
-            // pozycja pokretla; dawna konfiguracja (tylko temperatura) - przeliczona (storage/rooms_store.py::free_pos())
-            var pos = room.free_radiator_pos;
-            if (pos == null && room.free_radiator_temp != null) {
-                pos = room.free_radiator_temp <= 8 ? 0 : Math.max(1, Math.min(5, Math.round(((room.free_radiator_temp - 20) / 4 + 3) * 2) / 2));
-            }
-            freeTempInput.value = pos != null ? String(pos) : "3";
-            updateFreeRadiator();
             humidityEnabled.checked = room.humidity_enabled != null ? !!room.humidity_enabled : room.humidity_max != null;
             setSelectValue(humiditySelect, room.humidity_sensor_id);
             maxTempInput.value = room.max_temp != null ? room.max_temp : "";
             humidityMaxInput.value = room.humidity_max != null ? room.humidity_max : "";
             humidityHystInput.value = room.humidity_hysteresis != null ? room.humidity_hysteresis : 5;
-            trvSource = room.trv_temp_source === "internal" ? "internal" : "sensor";
             updateHumidityFields();
             updateHeaterAlert();
-            updateTrvSource();
         }
 
         function collect() {
@@ -392,15 +444,12 @@
             return {
                 name: name,
                 temp_sensor_id: tempSelect.value || null,
-                trv_temp_source: trvSource,
                 presence_sensor_id: presenceSelect.value || null,
-                thermostat_device_id: thermostatIds()[0] || null,
-                thermostat_device_ids: thermostatIds(),
+                // glowice i grzejnik bez sterowania - z listy grzejnikow (storage/rooms_store.py)
+                radiators: radiators(),
                 heater_device_id: heaterSelect.value || null,
                 manual_hold_min: manualHoldInput.value === "" ? 120 : parseInt(manualHoldInput.value, 10),
                 volume_m3: volumeInput.value === "" ? null : parseFloat(volumeInput.value),
-                free_radiator: freeRadiator.checked,
-                free_radiator_pos: freeTempInput.value === "" ? null : parseFloat(freeTempInput.value),
                 humidity_enabled: humidityEnabled.checked,
                 humidity_sensor_id: humiditySelect.value || null,
                 max_temp: maxTempInput.value === "" ? null : parseFloat(maxTempInput.value),
