@@ -66,6 +66,28 @@
         return src.on ? { key: "on", label: "Włączony", color: COLOR.green } : { key: "off", label: "Wyłączony", color: COLOR.muted };
     }
 
+    // GRZEJNIK pomieszczenia (pole "radiators" z /display/heating): {lit 0-5, color, title, text}
+    var DARK = "#374151";
+    function radInfo(rad) {
+        if (rad.control === "manual") {
+            var k = rad.knob;
+            return { lit: Math.ceil(k || 0), color: DARK, title: "pozycja głowicy ręcznej",
+                text: "głowica ręczna " + (k <= 0 ? "*" : String(k).replace(".", ",")) + (rad.knob_c != null && k > 0 ? " (ok. " + fmt(rad.knob_c, 0, " °C") + ")" : "") };
+        }
+        if (rad.control === "none") {
+            var p = rad.valve_pct != null ? rad.valve_pct : 100;
+            return { lit: Math.ceil(p / 20), color: DARK, title: "stałe otwarcie zaworu", text: "bez głowicy, zawór " + fmt(p, 0, " %") };
+        }
+        var lit = rad.valve != null ? Math.max(0, Math.min(5, Math.floor((rad.valve * 5 + 99) / 100))) : (rad.open ? 5 : 0);
+        return { lit: lit, color: COLOR.hot, title: "otwarcie zaworu", text: null };
+    }
+
+    function barsHtml(lit, color, title) {
+        var bars = "";
+        for (var b = 0; b < 5; b++) { bars += "<i style=\"background:" + (b < lit ? color : COLOR.inactive) + "\"></i>"; }
+        return "<span class=\"hh-bars\" title=\"" + esc(title) + "\">" + bars + "</span>";
+    }
+
     function valveBars(room) {
         if (room.valve != null) { return Math.max(0, Math.min(5, Math.floor((room.valve * 5 + 99) / 100))); }
         return room.heating ? 5 : 0;
@@ -295,9 +317,9 @@
         var boiler = d.boiler || {};
         var heater = d.heater || {};
         var pump = heater.pump || {};
-        // pomieszczenia z glowica (bez glowicy: heating == null) i z grzejnikiem bez sterowania EMS
-        // (free_radiator - np. Korytarz: kafel bez nastawy i bez okna nastawy)
-        var rooms = (d.rooms || []).filter(function (r) { return r.heating != null || r.free_radiator; });
+        // pomieszczenia z glowica (bez glowicy: heating == null) i z grzejnikami bez glowicy EMS
+        // (np. Korytarz: kafel bez nastawy i bez okna nastawy)
+        var rooms = (d.rooms || []).filter(function (r) { return r.heating != null || r.free_radiator || (r.radiators || []).length; });
         // najpierw grzejace, potem wg nazwy; grzejniki bez sterowania EMS na koncu
         rooms.sort(function (a, b) {
             return (a.heating == null ? 1 : 0) - (b.heating == null ? 1 : 0) ||
@@ -562,21 +584,27 @@
         html += "<div class=\"hh-tiles hh-tiles-left\">" + m.tiles.map(tileHtml).join("") + "</div>";
 
         html += "</div><div class=\"hh-rooms\">" + m.rooms.map(function (r) {
-            // bez glowicy EMS - bez okna nastawy (nie ma czego ustawiac), grzejnik ciemnoszary (stan nieznany)
+            // bez glowicy EMS - bez okna nastawy (nie ma czego ustawiac), grzejniki ciemnoszare
             var free = r.raw.heating == null;
-            var bars = "";
-            // bez sterowania: pozycja pokretla glowicy (2,5 -> 3 paski ciemne, "*" - zadnego)
-            var posBars = free ? Math.ceil(r.raw.free_radiator_pos || 0) : 0;
-            for (var b = 0; b < 5; b++) {
-                bars += "<i style=\"background:" + (free ? (b < posBars ? "#374151" : COLOR.inactive) : (b < r.bars ? COLOR.hot : COLOR.inactive)) + "\"></i>";
-            }
+            // grzejniki jeden pod drugim: pierwszy w wierszu temperatury, kolejne nizej (wlasna temperatura
+            // tylko przy glowicy EMS wg wlasnego czujnika; nastawa w tej samej kolumnie)
+            var rads = r.raw.radiators || [];
+            var first = rads.length ? radInfo(rads[0]) : null;
+            var bars = first ? barsHtml(first.lit, first.color, first.title)
+                : barsHtml(free ? Math.ceil(r.raw.free_radiator_pos || 0) : r.bars, free ? DARK : COLOR.hot, free ? "pozycja głowicy ręcznej" : "otwarcie zaworu");
+            var extra = rads.slice(1).map(function (rad) {
+                var info = radInfo(rad);
+                var text = info.text || ("zadana " + fmt(r.setpoint, 1, " °C"));
+                return "<div class=\"hh-room-rad\"><span class=\"hh-rad-temp\">" + (rad.temp != null ? esc(fmt(rad.temp, 1, " °C")) : "") + "</span>" +
+                    "<span class=\"hh-rad-text\">" + esc(text) + "</span>" + barsHtml(info.lit, info.color, info.title) + "</div>";
+            }).join("");
             return "<div class=\"hh-room" + (free ? " hh-room-free" : " hh-click") + (r.heating ? " hh-room-on" : "") + "\"" + (free ? "" : " data-room=\"" + esc(r.id) + "\"") + ">" +
                 "<div class=\"hh-room-head\"><b>" + esc(r.name) + "</b>" + badge(r.state) + "</div>" +
                 "<div class=\"hh-room-temp\"><span style=\"color:" + (r.heating ? COLOR.warm : COLOR.text) + "\">" + esc(r.temp) + "</span>" +
                 roomIcons(r) +
                 "<span class=\"hh-room-right\">" +
                 (r.humidity ? "<span class=\"hh-room-hum\" style=\"color:" + COLOR.humidity + "\">" + esc(r.humidity) + "</span>" : "") +
-                "<span class=\"hh-bars\" title=\"" + (free ? "pozycja głowicy ręcznej" : "otwarcie zaworu") + "\">" + bars + "</span></span></div>" +
+                bars + "</span></div>" + extra +
                 "<div class=\"hh-room-foot\"><span style=\"color:" + (r.manual ? COLOR.blue : COLOR.muted) + "\">" +
                 esc(r.targetLine) + (r.sensorLine && !free ? "<br>" + r.sensorLine : "") + "</span>" +
                 // bez glowicy EMS - bez drugiego pomiaru (dublowal glowny) i bez harmonogramu
