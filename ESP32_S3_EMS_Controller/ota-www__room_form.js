@@ -56,7 +56,8 @@
         "invalid_days": "Każdy zakres musi mieć zaznaczony co najmniej jeden dzień.",
         "empty_range": "Godzina \"od\" i \"do\" zakresu nie mogą być takie same.",
         "temp_out_of_range": "Temperatura musi być w przedziale 5–30 °C.",
-        "free_radiator_temp_required": "Podaj temperaturę na niesterowanej głowicy.",
+        "free_radiator_temp_required": "Wybierz pozycję niesterowanej głowicy.",
+        "free_radiator_pos_invalid": "Nieprawidłowa pozycja niesterowanej głowicy.",
         "invalid_presence_min": "Obecność: podaj liczbę minut 0–8640.",
         "presence_sensor_required": "Zakres harmonogramu z kontrolą obecności wymaga czujnika obecności (Konfiguracja pomieszczenia) - wybierz czujnik albo ustaw obecność 0 w harmonogramie.",
         "invalid_manual_hold": "Tryb ręczny: podaj liczbę minut 0–1440.",
@@ -205,7 +206,7 @@
         }
 
         freeRadiator.addEventListener("change", function () {
-            if (freeRadiator.checked && freeTempInput.value === "") { freeTempInput.value = 18; }
+            if (freeRadiator.checked && freeTempInput.value === "") { freeTempInput.value = "3"; }
             updateFreeRadiator();
         });
         var humidityEnabled = el("room-humidity-enabled");
@@ -361,7 +362,12 @@
             manualHoldInput.value = room.manual_hold_min != null ? room.manual_hold_min : 120;
             volumeInput.value = room.volume_m3 != null ? room.volume_m3 : "";
             freeRadiator.checked = !!room.free_radiator;
-            freeTempInput.value = room.free_radiator_temp != null ? room.free_radiator_temp : "";
+            // pozycja pokretla; dawna konfiguracja (tylko temperatura) - przeliczona (storage/rooms_store.py::free_pos())
+            var pos = room.free_radiator_pos;
+            if (pos == null && room.free_radiator_temp != null) {
+                pos = room.free_radiator_temp <= 8 ? 0 : Math.max(1, Math.min(5, Math.round(((room.free_radiator_temp - 20) / 4 + 3) * 2) / 2));
+            }
+            freeTempInput.value = pos != null ? String(pos) : "3";
             updateFreeRadiator();
             humidityEnabled.checked = room.humidity_enabled != null ? !!room.humidity_enabled : room.humidity_max != null;
             setSelectValue(humiditySelect, room.humidity_sensor_id);
@@ -394,7 +400,7 @@
                 manual_hold_min: manualHoldInput.value === "" ? 120 : parseInt(manualHoldInput.value, 10),
                 volume_m3: volumeInput.value === "" ? null : parseFloat(volumeInput.value),
                 free_radiator: freeRadiator.checked,
-                free_radiator_temp: freeTempInput.value === "" ? null : parseFloat(freeTempInput.value),
+                free_radiator_pos: freeTempInput.value === "" ? null : parseFloat(freeTempInput.value),
                 humidity_enabled: humidityEnabled.checked,
                 humidity_sensor_id: humiditySelect.value || null,
                 max_temp: maxTempInput.value === "" ? null : parseFloat(maxTempInput.value),

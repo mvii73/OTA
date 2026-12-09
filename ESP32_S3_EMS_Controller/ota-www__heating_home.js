@@ -157,7 +157,10 @@
     // opis pod temperatura: "temperatura zadana: 20,0 °C (-0,5)" (w nawiasie temperatura minus zadana)
     function targetLine(r) {
         if (r.heating == null) {
-            return "grzejnik bez sterowania EMS" + (r.free_radiator_temp != null ? ", głowica ręczna " + fmt(r.free_radiator_temp, 1, " °C") : "");
+            var p = r.free_radiator_pos;
+            if (p == null) { return r.free_radiator_temp != null ? "głowica ręczna " + fmt(r.free_radiator_temp, 1, " °C") : ""; }
+            return "głowica ręczna " + (p <= 0 ? "* (ochrona przed zamarzaniem)" : String(p).replace(".", ",") +
+                (r.free_radiator_temp != null ? " (ok. " + fmt(r.free_radiator_temp, 0, " °C") + ")" : ""));
         }
         var d = r.temp == null || r.target == null ? null : Math.round((r.temp - r.target) * 10) / 10;
         return "temperatura zadana: " + fmt(r.target, 1, " °C") + (d == null ? "" : " (" + (d > 0 ? "+" : "") + fmt(d, 1) + ")") +
@@ -191,11 +194,12 @@
     }
 
     function roomState(room) {
-        if (room.heating == null) { return { label: room.free_radiator ? "Bez sterowania" : "Brak głowicy", color: COLOR.muted }; }
-        if (room.heating) { return { label: "Grzanie", color: COLOR.warm }; }
+        // stan zaworu wg zgloszenia glowicy (nie to, czy zrodlo grzeje)
+        if (room.heating == null) { return { label: room.free_radiator ? "Brak sterowania" : "Brak głowicy", color: "#374151" }; }
+        if (room.heating) { return { label: "Otwarty", color: COLOR.warm }; }
         // przestalo grzac, ale liczy sie do mocy i zasilania (minimalny czas zapotrzebowania)
         if (room.hold_until) { return { label: "Podtrzymanie do " + room.hold_until, color: COLOR.warm }; }
-        return { label: "Oczekiwanie", color: COLOR.muted };
+        return { label: "Zamknięty", color: COLOR.muted };
     }
 
     function powerText(w) {
@@ -284,9 +288,10 @@
         // pomieszczenia z glowica (bez glowicy: heating == null) i z grzejnikiem bez sterowania EMS
         // (free_radiator - np. Korytarz: kafel bez nastawy i bez okna nastawy)
         var rooms = (d.rooms || []).filter(function (r) { return r.heating != null || r.free_radiator; });
-        // najpierw grzejace, potem wg nazwy
+        // najpierw grzejace, potem wg nazwy; grzejniki bez sterowania EMS na koncu
         rooms.sort(function (a, b) {
-            return (b.heating ? 1 : 0) - (a.heating ? 1 : 0) || String(a.name || "").localeCompare(String(b.name || ""), "pl");
+            return (a.heating == null ? 1 : 0) - (b.heating == null ? 1 : 0) ||
+                (b.heating ? 1 : 0) - (a.heating ? 1 : 0) || String(a.name || "").localeCompare(String(b.name || ""), "pl");
         });
 
         var b = sourceState(boiler, boiler.override);
@@ -355,7 +360,9 @@
                 ["Zasilanie zadane", fmt(d.supply_target_c, 1, " °C") +
                     (d.supply_trim_c > 0 && d.supply_curve_c != null ? " (krzywa " + fmt(d.supply_curve_c, 1, " °C") + ")" : "")],
                 ["Temperatura zewn.", fmt(d.outdoor_c, 1, " °C")],
-                ["Wilgotność zewn.", fmt(d.outdoor_humidity, 0, "%")]
+                // obliczony przeplyw obiegu CO (ems/heating_control.py::_flow()): dogrzewacz - z bilansu jego
+                // czujnikow, kociol - szacunek z modulacji ("~")
+                ["Przepływ", d.flow_lpm == null ? "--" : (d.flow_source === "boiler" ? "~" : "") + fmt(d.flow_lpm, 1, " l/min")]
             ]
         };
     }
@@ -545,20 +552,25 @@
         html += "<div class=\"hh-tiles hh-tiles-left\">" + m.tiles.map(tileHtml).join("") + "</div>";
 
         html += "</div><div class=\"hh-rooms\">" + m.rooms.map(function (r) {
-            var bars = "";
-            for (var b = 0; b < 5; b++) { bars += "<i style=\"background:" + (b < r.bars ? COLOR.hot : COLOR.inactive) + "\"></i>"; }
-            // bez glowicy EMS - bez okna nastawy (nie ma czego ustawiac) i bez paska zaworu
+            // bez glowicy EMS - bez okna nastawy (nie ma czego ustawiac), grzejnik ciemnoszary (stan nieznany)
             var free = r.raw.heating == null;
-            return "<div class=\"hh-room" + (free ? "" : " hh-click") + (r.heating ? " hh-room-on" : "") + "\"" + (free ? "" : " data-room=\"" + esc(r.id) + "\"") + ">" +
+            var bars = "";
+            // bez sterowania: pozycja pokretla glowicy (2,5 -> 3 paski ciemne, "*" - zadnego)
+            var posBars = free ? Math.ceil(r.raw.free_radiator_pos || 0) : 0;
+            for (var b = 0; b < 5; b++) {
+                bars += "<i style=\"background:" + (free ? (b < posBars ? "#374151" : COLOR.inactive) : (b < r.bars ? COLOR.hot : COLOR.inactive)) + "\"></i>";
+            }
+            return "<div class=\"hh-room" + (free ? " hh-room-free" : " hh-click") + (r.heating ? " hh-room-on" : "") + "\"" + (free ? "" : " data-room=\"" + esc(r.id) + "\"") + ">" +
                 "<div class=\"hh-room-head\"><b>" + esc(r.name) + "</b>" + badge(r.state) + "</div>" +
                 "<div class=\"hh-room-temp\"><span style=\"color:" + (r.heating ? COLOR.warm : COLOR.text) + "\">" + esc(r.temp) + "</span>" +
                 roomIcons(r) +
                 "<span class=\"hh-room-right\">" +
                 (r.humidity ? "<span class=\"hh-room-hum\" style=\"color:" + COLOR.humidity + "\">" + esc(r.humidity) + "</span>" : "") +
-                (free ? "" : "<span class=\"hh-bars\" title=\"otwarcie zaworu\">" + bars + "</span>") + "</span></div>" +
+                "<span class=\"hh-bars\" title=\"" + (free ? "pozycja głowicy ręcznej" : "otwarcie zaworu") + "\">" + bars + "</span></span></div>" +
                 "<div class=\"hh-room-foot\"><span style=\"color:" + (r.manual ? COLOR.blue : COLOR.muted) + "\">" +
-                esc(r.targetLine) + (r.sensorLine ? "<br>" + r.sensorLine : "") + "</span>" +
-                "<a class=\"hh-btn hh-btn-small hh-room-schedule\" href=\"/config/rooms/schedule?id=" + encodeURIComponent(r.id) + "\">Harmonogram</a></div></div>";
+                esc(r.targetLine) + (r.sensorLine && !free ? "<br>" + r.sensorLine : "") + "</span>" +
+                // bez glowicy EMS - bez drugiego pomiaru (dublowal glowny) i bez harmonogramu
+                (free ? "" : "<a class=\"hh-btn hh-btn-small hh-room-schedule\" href=\"/config/rooms/schedule?id=" + encodeURIComponent(r.id) + "\">Harmonogram</a>") + "</div></div>";
         }).join("") + "</div></div>";
 
         return html;

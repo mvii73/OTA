@@ -114,6 +114,7 @@
 .hh-rooms { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; align-content: start; }
 .hh-room { padding: 12px 14px; }
 .hh-room-on { border-color: #fdba74; background: #fff7ed; }
+.hh-room-free { background: #f3f4f6; }       /* grzejnik bez sterowania EMS (np. Korytarz) */
 .hh-room-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .hh-room-temp { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; font-size: 30px; font-weight: 700; line-height: 36px; margin: 6px 0; }
 .hh-room-hum { font-size: 22px; font-weight: 600; }
