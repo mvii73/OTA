@@ -138,5 +138,68 @@
             .catch(function () { btn.disabled = false; el("rn-status").innerHTML = "Nauka nie powiodła się."; });
     });
 
+    // ---------- pomiar grzejnikow niesterowanych (GET/POST /heating/radiator-test, ems/radiator_test.py) ----------
+
+    var PHASES = { close: "zamykanie głowic EMS", heat: "grzanie dogrzewaczem", cool: "stygnięcie (pompa pracuje)" };
+    var rtTimer = null;
+
+    function renderTest(d) {
+        var run = d.running, res = d.result;
+        el("rt-start").hidden = !!run;
+        el("rt-stop").hidden = !run;
+        if (run) {
+            var l = run.last || {};
+            var open = Object.keys(run.valves || {}).filter(function (k) { return run.valves[k] > 0; })
+                .map(function (k) { return esc(k) + " " + run.valves[k] + " %"; });
+            el("rt-status").innerHTML = "<b>Trwa pomiar</b> (od " + esc(run.started) + "): " + PHASES[run.phase] + ", " +
+                run.phase_min + " z " + run.phase_max_min + " min. Dogrzewacz " + fmt(l.supply_c, 1) + " / " + fmt(l.return_c, 1) +
+                " °C, moc " + fmt(l.power_kw, 2, " kW") + ", pomieszczenia średnio " + fmt(l.room_c, 1, " °C") + ". " +
+                (open.length ? "<span style=\"color:#b45309\">Otwarte zawory: " + open.join(", ") + "</span>" : "Zawory głowic EMS zamknięte.") +
+                (run.note ? " <span style=\"color:#b45309\">" + esc(run.note) + "</span>" : "");
+        } else {
+            el("rt-status").innerHTML = res ? "Ostatni pomiar " + esc(res.started) + "–" + esc(res.ended) +
+                (res.aborted ? " (przerwany)" : "") + "." : "Pomiaru jeszcze nie było.";
+        }
+        if (!res) { el("rt-result").innerHTML = ""; return; }
+        if (res.error) { el("rt-result").innerHTML = "<div class=\"settings-hint\">Bez wyniku: " + esc(res.error) + ".</div>"; return; }
+        var html = table(["Wynik", "Wartość"], [
+            ["Grzejniki niesterowane z rurami", "<b>" + res.ua_w_k + " W/K</b> (na 1 °C różnicy woda − pomieszczenia)"],
+            ["Pojemność cieplna obiegu", fmt(res.capacity_kwmin_k, 1) + " kW·min/K (ok. " + res.water_kg + " kg wody)"],
+            ["Pomieszczenia średnio", fmt(res.room_c, 1, " °C")],
+            ["Woda w czasie pomiaru", res.water_range ? fmt(res.water_range[0], 1) + "–" + fmt(res.water_range[1], 1, " °C") : "–"],
+            ["Próbek / błąd dopasowania", res.samples + " / " + fmt(res.rms_k_min, 3) + " K/min"]
+        ]);
+        html += table(["Średnia temperatura wody w obiegu", "Moc grzejników niesterowanych z rurami"], (res.at || []).map(function (a) {
+            return [fmt(a.water_c, 0, " °C") + " (zasilanie ok. " + fmt(a.water_c + 2, 0, " °C") + ")", fmt(a.kw, 2, " kW")];
+        }));
+        if (res.warning || res.note) {
+            html += "<div class=\"settings-hint\" style=\"color:#b45309\">" + esc([res.note, res.warning].filter(Boolean).join("; ")) + "</div>";
+        }
+        el("rt-result").innerHTML = html;
+    }
+
+    function loadTest() {
+        fetch("/heating/radiator-test").then(function (r) { return r.json(); }).then(function (d) {
+            renderTest(d);
+            clearTimeout(rtTimer);
+            if (d.running) { rtTimer = setTimeout(loadTest, 15000); }
+        }).catch(function () { el("rt-status").innerHTML = "Nie udało się pobrać stanu pomiaru."; });
+    }
+
+    function sendTest(action) {
+        fetch("/heating/radiator-test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: action }) })
+            .then(function (r) { return r.json(); })
+            .then(function (res) { if (res && res.ok === false) { window.alert(res.message || res.error); } loadTest(); })
+            .catch(function () { window.alert("Brak odpowiedzi kontrolera."); });
+    }
+
+    el("rt-start").addEventListener("click", function () {
+        if (window.confirm("Pomiar trwa ok. 1 h: głowice EMS zamknięte, kocioł i zasobnik zablokowane. Rozpocząć?")) { sendTest("start"); }
+    });
+    el("rt-stop").addEventListener("click", function () {
+        if (window.confirm("Przerwać pomiar? Wynik policzy się z dotychczasowych próbek, o ile wystarczą.")) { sendTest("stop"); }
+    });
+
     load();
+    loadTest();
 })();

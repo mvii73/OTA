@@ -293,7 +293,7 @@
         request.then(function (res) {
 
             if (res && (res.error || res.ok === false)) {
-                throw new Error(res.error || "not_confirmed");
+                throw new Error(res.message || res.error || "not_confirmed");
             }
 
             // urzadzenia Zigbee potwierdzaja zmiane stanu asynchronicznie

@@ -804,7 +804,14 @@
 
     // ---------- akcje ----------
 
-    function after(p) { return p.then(function () { closePopup(); return load(); }).catch(function () { closePopup(); }); }
+    // blad z przyczyna (np. pomiar grzejnikow niesterowanych - ems/radiator_test.py) - komunikat
+    function after(p) {
+        return p.then(function (res) {
+            closePopup();
+            if (res && res.error === "radiator_test") { window.alert(res.message); }
+            return load();
+        }).catch(function () { closePopup(); });
+    }
 
     // nastawa pomieszczenia: nowa decyzja (stan grzania, ikony) powstaje w cyklu sterowania
     // obudzonym przez POST /rooms/<id>/manual - kafel wczytywany jeszcze raz po chwili
@@ -833,7 +840,7 @@
                         gas_dhw_unavailable: "Kocioł nie jest sterowany przez DIYLESS - grzanie wody gazem niedostępne.",
                         control_disabled: "Sterowanie grzałką przez EMS jest wyłączone."
                     };
-                    window.alert(texts[res.error] || "Nie udało się: " + (res.error || "błąd"));
+                    window.alert(res.message || texts[res.error] || "Nie udało się: " + (res.error || "błąd"));
                 }
             })
             .catch(function () { window.alert("Brak odpowiedzi kontrolera."); })
