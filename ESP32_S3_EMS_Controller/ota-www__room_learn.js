@@ -55,7 +55,7 @@
         if ((st.reasons || []).length) { txt += "<br>" + st.reasons.map(esc).join("<br>"); }
         el("rn-status").innerHTML = txt;
 
-        el("rn-current").innerHTML = table(["Pomieszczenie", "Nagrzewanie k (‰/K)", "Opóźnienie grzejnika", "Stygnięcie τ (h)", "Tempo teraz"],
+        el("rn-current").innerHTML = table(["Pomieszczenie", "Nagrzewanie k (‰/K)", "Grzejniki stałe / EMS (‰/K)", "Opóźnienie grzejnika", "Stygnięcie τ (h)", "Tempo teraz"],
             (st.rooms || []).map(function (r) {
                 var k = r.k_med != null ? "<b>" + fmt(r.k_med * 1000, 1) + "</b> (" + fmt(r.k_range[0] * 1000, 1) + "–" +
                     fmt(r.k_range[1] * 1000, 1) + ")" : "–";
@@ -67,8 +67,12 @@
                     (r.tau_on ? "" : " – za mało, model: " + fmt(r.tau_h, 0) + " h");
                 var lag = r.lag_min != null ? "<b>" + r.lag_min + " min</b> (" + r.lag_n + " okresów)" :
                     (r.lag_n ? r.lag_n + " okresów – za mało" : "–");
-                return [esc(r.name), k, lag, tau, r.a_now != null ? fmt(r.a_now, 2, " °C/h") : "–"];
+                var split = r.k_fixed != null ? fmt(r.k_fixed * 1000, 1) + " / " + (r.k_trv != null ? fmt(r.k_trv * 1000, 1) : "–") +
+                    " (" + r.fixed_n + " okresów)" : (r.fixed_periods ? r.fixed_n + " z " + r.fixed_periods + " okresów – za mało" : "–");
+                return [esc(r.name), k, split, lag, tau, r.a_now != null ? fmt(r.a_now, 2, " °C/h") : "–"];
             })) + "<div class=\"settings-hint\">Pogrubione – mediana (tej używa model), w nawiasie rozrzut użytych okresów. " +
+            "„Grzejniki stałe / EMS” – w pomieszczeniu z grzejnikiem z głowicą ręczną albo bez głowicy: k części stałej (CO pracuje, " +
+            "głowica EMS zamknięta) i reszta k dla grzejników z głowicą EMS; podział między kilka grzejników z głowicą EMS - wg kalibracji. " +
             "„Opóźnienie grzejnika” – minuty od otwarcia zaworu (przy ciepłej wodzie) do pierwszego wzrostu temperatury; " +
             "nagrzewanie planowane startuje o nie wcześniej, a k liczone jest z części okresu po nim. " +
             "„Tempo teraz” – nagrzewanie przy obecnym zasilaniu z krzywej.</div>";
@@ -106,6 +110,14 @@
                 return [esc(p[0]), p[1] + " min", p[8] == null ? "–" : p[8] + " min", fmt(p[2], 1) + " → " + fmt(p[3], 1, " °C"),
                     fmt(p[4], 1, " °C"), fmt(p[5], 1, " °C"), p[6] == null ? "–" : fmt(p[6] * 1000, 1), rej(p[7])];
             })) : "<div class=\"settings-hint\">brak okresów</div>");
+        var fixed = (r.fixed || []).slice().reverse();
+        if (fixed.length) {
+            html += "<div style=\"height:12px\"></div><b>Grzejniki stałe</b> (CO pracuje, głowica EMS zamknięta)" + table(["Start", "Czas", "Pokój", "Zasilanie", "Zewn.", "k (‰/K)", ""],
+                fixed.map(function (p) {
+                    return [esc(p[0]), p[1] + " min", fmt(p[2], 1) + " → " + fmt(p[3], 1, " °C"), fmt(p[4], 1, " °C"), fmt(p[5], 1, " °C"),
+                        p[6] == null ? "–" : fmt(p[6] * 1000, 1), rej(p[7])];
+                }));
+        }
         html += "<div style=\"height:12px\"></div><b>Stygnięcie</b>" + (cool.length ? table(["Start", "Czas", "Pokój", "Zewn.", "τ (h)", ""],
             cool.map(function (p) {
                 return [esc(p[0]), p[1] + " min", fmt(p[2], 1) + " → " + fmt(p[3], 1, " °C"), fmt(p[4], 1, " °C"),
