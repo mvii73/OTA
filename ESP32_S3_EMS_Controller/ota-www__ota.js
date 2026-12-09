@@ -355,10 +355,19 @@
         var installSent = false;
 
         try {
-            await postJson("/ota/start");
-
             var changed = await changedFiles(manifest);
             var total = changed.reduce(function (sum, f) { return sum + f.size; }, 0) || 1;
+
+            // kontroler sprawdza wolne miejsce na pliki robocze (core/ota.py::start())
+            try {
+                await postJson("/ota/start", { bytes: total + manifestBytes.length, files: changed.length + 1 });
+            } catch (e) {
+                if (e.code === "no_space") {
+                    throw new Error("Za mało miejsca na flashu kontrolera na pliki aktualizacji. Skróć przechowywane historie " +
+                        "(config.py) albo usuń zbędne pliki i spróbuj ponownie.");
+                }
+                throw e;
+            }
             var sent = 0;
 
             title.textContent = "Wgrywanie " + latest.version;

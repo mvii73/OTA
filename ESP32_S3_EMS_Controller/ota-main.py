@@ -720,6 +720,13 @@ def tick():
         except Exception as e:
             print("[TICK ROOM LEARN ERROR]", e)
 
+        # wolne miejsce na flashu - powiadomienie, gdy malo (core/ota.py::flash_check(), co 6 h)
+        try:
+            import core.ota as ota_flash
+            ota_flash.flash_check(now)
+        except Exception as e:
+            print("[TICK FLASH CHECK ERROR]", e)
+
         last_outdoor_temp = now
         return
 
