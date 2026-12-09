@@ -55,7 +55,7 @@
         if ((st.reasons || []).length) { txt += "<br>" + st.reasons.map(esc).join("<br>"); }
         el("rn-status").innerHTML = txt;
 
-        el("rn-current").innerHTML = table(["Pomieszczenie", "Nagrzewanie k (‰/K)", "Stygnięcie τ (h)", "Tempo teraz"],
+        el("rn-current").innerHTML = table(["Pomieszczenie", "Nagrzewanie k (‰/K)", "Opóźnienie grzejnika", "Stygnięcie τ (h)", "Tempo teraz"],
             (st.rooms || []).map(function (r) {
                 var k = r.k_med != null ? "<b>" + fmt(r.k_med * 1000, 1) + "</b> (" + fmt(r.k_range[0] * 1000, 1) + "–" +
                     fmt(r.k_range[1] * 1000, 1) + ")" : "–";
@@ -65,8 +65,12 @@
                     fmt(r.tau_range[1], 0) + ")" : "–";
                 tau += ", " + r.tau_n + " z " + (r.cool_periods != null ? r.cool_periods : r.tau_n) + " okresów" +
                     (r.tau_on ? "" : " – za mało, model: " + fmt(r.tau_h, 0) + " h");
-                return [esc(r.name), k, tau, r.a_now != null ? fmt(r.a_now, 2, " °C/h") : "–"];
+                var lag = r.lag_min != null ? "<b>" + r.lag_min + " min</b> (" + r.lag_n + " okresów)" :
+                    (r.lag_n ? r.lag_n + " okresów – za mało" : "–");
+                return [esc(r.name), k, lag, tau, r.a_now != null ? fmt(r.a_now, 2, " °C/h") : "–"];
             })) + "<div class=\"settings-hint\">Pogrubione – mediana (tej używa model), w nawiasie rozrzut użytych okresów. " +
+            "„Opóźnienie grzejnika” – minuty od otwarcia zaworu (przy ciepłej wodzie) do pierwszego wzrostu temperatury; " +
+            "nagrzewanie planowane startuje o nie wcześniej, a k liczone jest z części okresu po nim. " +
             "„Tempo teraz” – nagrzewanie przy obecnym zasilaniu z krzywej.</div>";
     }
 
@@ -97,10 +101,10 @@
         var id = el("rn-room").value, r = (data.rooms || {})[id] || {};
         function rej(reason) { return reason ? "<span class=\"settings-hint\">" + esc(reason) + "</span>" : "użyty"; }
         var heat = (r.heat || []).slice().reverse(), cool = (r.cool || []).slice().reverse();
-        var html = "<b>Nagrzewanie</b>" + (heat.length ? table(["Start", "Czas", "Pokój", "Zasilanie", "Zewn.", "k (‰/K)", ""],
+        var html = "<b>Nagrzewanie</b>" + (heat.length ? table(["Start", "Czas", "Opóźnienie", "Pokój (po opóźnieniu)", "Zasilanie", "Zewn.", "k (‰/K)", ""],
             heat.map(function (p) {
-                return [esc(p[0]), p[1] + " min", fmt(p[2], 1) + " → " + fmt(p[3], 1, " °C"), fmt(p[4], 1, " °C"), fmt(p[5], 1, " °C"),
-                    p[6] == null ? "–" : fmt(p[6] * 1000, 1), rej(p[7])];
+                return [esc(p[0]), p[1] + " min", p[8] == null ? "–" : p[8] + " min", fmt(p[2], 1) + " → " + fmt(p[3], 1, " °C"),
+                    fmt(p[4], 1, " °C"), fmt(p[5], 1, " °C"), p[6] == null ? "–" : fmt(p[6] * 1000, 1), rej(p[7])];
             })) : "<div class=\"settings-hint\">brak okresów</div>");
         html += "<div style=\"height:12px\"></div><b>Stygnięcie</b>" + (cool.length ? table(["Start", "Czas", "Pokój", "Zewn.", "τ (h)", ""],
             cool.map(function (p) {

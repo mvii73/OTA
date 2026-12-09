@@ -124,6 +124,16 @@
 
     // zadana podniesiona przez wspolne grzanie strefy (ems/rooms_heating.py::zone_shared()) - ogniwo
     // lancucha; tooltip - strefa, pomieszczenie grzejace i jego zadana
+    // nagrzewanie planowane od konca (ems/rooms_heating.py::_apply_plan()) - pomaranczowe schody
+    function plannedIcon(r) {
+        var p = r.raw.planned;
+        if (!p) { return null; }
+        return {
+            title: "Nagrzewanie planowane na " + (p.label || "") + " (" + fmt(p.temp, 1, " °C") + (p.until ? " od " + p.until : "") + ")",
+            color: COLOR.blue, name: "stairs_2"
+        };
+    }
+
     function zoneIcon(r) {
         var z = r.raw.zone_shared;
         if (!z) { return null; }
@@ -146,7 +156,7 @@
 
     // ikony stanu w jednej grupie (to samo miejsce w kaflu), kazda z wlasnym tooltipem
     function roomIcons(r) {
-        var icons = [presenceIcon(r.presence), manualIcon(r), smoothIcon(r), zoneIcon(r), humidIcon(r), batteryIcon(r.raw.battery)].filter(Boolean);
+        var icons = [presenceIcon(r.presence), manualIcon(r), smoothIcon(r), plannedIcon(r), zoneIcon(r), humidIcon(r), batteryIcon(r.raw.battery)].filter(Boolean);
         if (!icons.length) { return ""; }
         return "<span class=\"hh-room-icons\">" + icons.map(function (i) {
             return "<span class=\"material-symbols-rounded hh-icon" + (i.cls ? " " + i.cls : "") + "\" role=\"img\" style=\"color:" + i.color + "\" title=\"" +
