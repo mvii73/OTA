@@ -1283,6 +1283,23 @@
             html += '<div class="settings-hint" style="padding-top:6px">Kondensacja: brak pracy samego kotła z odczytem powrotu w tym dniu.</div>';
         }
 
+        // zapotrzebowanie: model a moc zmierzona z bilansu dogrzewacza (ems/heating_history.py::_demand_check())
+        var dc = d.demand_check;
+        if (dc) {
+            var diff = function (p) { return p == null ? "–" : (p > 0 ? "+" : "") + p + " %"; };
+            var dcRows = [["Razem (" + num(dc.hours, 1) + " h)", num(dc.measured_kw, 2) + " kW", num(dc.model_kw, 2) + " kW", diff(dc.diff_pct)]];
+            dc.by_rooms.forEach(function (g) {
+                dcRows.push([(g.rooms >= 4 ? "4 i więcej" : g.rooms) + " woł. pomieszcz. (" + g.n + " próbek)",
+                    num(g.measured_kw, 2) + " kW", num(g.model_kw, 2) + " kW", diff(g.diff_pct)]);
+            });
+            html += reportTable(["Zapotrzebowanie: model a pomiar", "Zmierzone", "Model", "Model względem pomiaru"], dcRows);
+            html += '<div class="settings-hint" style="padding-top:6px">Zmierzone – moc oddana do grzejników i rur z bilansu dogrzewacza ' +
+                '(moc ' + num(dc.heater_kw, 1) + ' kW minus podgrzewanie wody w obiegu), tylko gdy grzeje sam dogrzewacz, a temperatura wody prawie ' +
+                'stoi (dokładność ok. ±0,2 kW). Model – zapotrzebowanie, z którego sterowanie wybiera źródło. Minus – model zaniża.</div>';
+        } else {
+            html += '<div class="settings-hint" style="padding-top:6px">Zapotrzebowanie: w tym dniu brak okresów pracy samego dogrzewacza przy ustalonej temperaturze wody.</div>';
+        }
+
         html += reportTable(["Pomieszczenie", "Początek zakresu", "Za zimno", "Za ciepło", "Zmiany zadanej"],
             d.rooms.map(function (r) {
                 var ranges = r.ranges.length ? r.ranges.map(function (g) {

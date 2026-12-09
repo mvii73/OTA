@@ -276,16 +276,24 @@
                 fmt(ramp.reach_c, 1) + " °C (" + ramp.n + " startów) – nagrzewanie planowane startuje wcześniej o czas podgrzania wody w obiegu."
                 : " Rozbieg dogrzewacza: za mało startów przy zimnej wodzie w archiwum – bez wcześniejszego startu.";
         }
+        if (st.took_s != null) { when += " Czas nauki " + fmt(st.took_s, 1) + " s."; }
         if (!reasons.length) {
             host.innerHTML = "<section class=\"info-banner info-banner-success\"><div class=\"info-banner-icon\">✓</div><div>" +
-                "<strong>Nauka modelu pomieszczeń działa</strong><p>Stygnięcie i nagrzewanie wszystkich pomieszczeń z archiwum. " + when + "</p></div></section>";
+                "<strong>Nauka modelu pomieszczeń działa</strong><p>Stygnięcie i nagrzewanie wszystkich pomieszczeń z archiwum. " + when + "</p></div></section>" +
+                learnTable(rooms);
             return;
         }
         var title = !st.ts ? "Nauka modelu pomieszczeń jeszcze nie działa" : on ? "Nauka modelu pomieszczeń działa częściowo" :
             "Nauka modelu pomieszczeń nie działa";
         host.innerHTML = "<section class=\"sensor-offline\" role=\"alert\"><div class=\"sensor-offline-icon\">!</div>" +
             "<div class=\"notification-body\"><strong>" + title + "</strong><p>" + reasons.map(esc).join("<br>") +
-            (when ? "<br>" + when : "") + " Do tego czasu model używa dotychczasowych wartości.</p></div></section>";
+            (when ? "<br>" + when : "") + " Do tego czasu model używa dotychczasowych wartości.</p></div></section>" + learnTable(rooms);
+    }
+
+    // szczegoly nauki - osobny ekran (www/room_learn.py)
+    function learnTable() {
+        return "<div class=\"settings-hint\" style=\"margin-top:6px\"><a href=\"/report/room-learn\">Nauka modelu – " +
+            "nauczone wartości, bloki 6 h i okresy z archiwum →</a></div>";
     }
 
     // ---------- plan a realizacja ----------
