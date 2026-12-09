@@ -156,6 +156,9 @@
 
     // opis pod temperatura: "temperatura zadana: 20,0 °C (-0,5)" (w nawiasie temperatura minus zadana)
     function targetLine(r) {
+        if (r.heating == null) {
+            return "grzejnik bez sterowania EMS" + (r.free_radiator_temp != null ? ", głowica ręczna " + fmt(r.free_radiator_temp, 1, " °C") : "");
+        }
         var d = r.temp == null || r.target == null ? null : Math.round((r.temp - r.target) * 10) / 10;
         return "temperatura zadana: " + fmt(r.target, 1, " °C") + (d == null ? "" : " (" + (d > 0 ? "+" : "") + fmt(d, 1) + ")") +
             // tryb Away - grzanie tania energia do harmonogramu (ems/cheap_heat.py)
@@ -188,7 +191,7 @@
     }
 
     function roomState(room) {
-        if (room.heating == null) { return { label: "Brak głowicy", color: COLOR.muted }; }
+        if (room.heating == null) { return { label: room.free_radiator ? "Bez sterowania" : "Brak głowicy", color: COLOR.muted }; }
         if (room.heating) { return { label: "Grzanie", color: COLOR.warm }; }
         // przestalo grzac, ale liczy sie do mocy i zasilania (minimalny czas zapotrzebowania)
         if (room.hold_until) { return { label: "Podtrzymanie do " + room.hold_until, color: COLOR.warm }; }
@@ -278,8 +281,9 @@
         var boiler = d.boiler || {};
         var heater = d.heater || {};
         var pump = heater.pump || {};
-        // tylko pomieszczenia z glowica (bez glowicy: heating == null)
-        var rooms = (d.rooms || []).filter(function (r) { return r.heating != null; });
+        // pomieszczenia z glowica (bez glowicy: heating == null) i z grzejnikiem bez sterowania EMS
+        // (free_radiator - np. Korytarz: kafel bez nastawy i bez okna nastawy)
+        var rooms = (d.rooms || []).filter(function (r) { return r.heating != null || r.free_radiator; });
         // najpierw grzejace, potem wg nazwy
         rooms.sort(function (a, b) {
             return (b.heating ? 1 : 0) - (a.heating ? 1 : 0) || String(a.name || "").localeCompare(String(b.name || ""), "pl");
@@ -347,7 +351,9 @@
             // pod dogrzewaczem i pompa (na telefonie miedzy zrodlami a pomieszczeniami)
             tiles: [
                 ["Zapotrzebowanie", fmt(d.demand_kw, 1, " kW")],
-                ["Zasilanie zadane", fmt(d.supply_target_c, 1, " °C")],
+                // obnizone wg pomieszczen (tuz pod zadana) - w nawiasie krzywa
+                ["Zasilanie zadane", fmt(d.supply_target_c, 1, " °C") +
+                    (d.supply_trim_c > 0 && d.supply_curve_c != null ? " (krzywa " + fmt(d.supply_curve_c, 1, " °C") + ")" : "")],
                 ["Temperatura zewn.", fmt(d.outdoor_c, 1, " °C")],
                 ["Wilgotność zewn.", fmt(d.outdoor_humidity, 0, "%")]
             ]
@@ -541,13 +547,15 @@
         html += "</div><div class=\"hh-rooms\">" + m.rooms.map(function (r) {
             var bars = "";
             for (var b = 0; b < 5; b++) { bars += "<i style=\"background:" + (b < r.bars ? COLOR.hot : COLOR.inactive) + "\"></i>"; }
-            return "<div class=\"hh-room hh-click" + (r.heating ? " hh-room-on" : "") + "\" data-room=\"" + esc(r.id) + "\">" +
+            // bez glowicy EMS - bez okna nastawy (nie ma czego ustawiac) i bez paska zaworu
+            var free = r.raw.heating == null;
+            return "<div class=\"hh-room" + (free ? "" : " hh-click") + (r.heating ? " hh-room-on" : "") + "\"" + (free ? "" : " data-room=\"" + esc(r.id) + "\"") + ">" +
                 "<div class=\"hh-room-head\"><b>" + esc(r.name) + "</b>" + badge(r.state) + "</div>" +
                 "<div class=\"hh-room-temp\"><span style=\"color:" + (r.heating ? COLOR.warm : COLOR.text) + "\">" + esc(r.temp) + "</span>" +
                 roomIcons(r) +
                 "<span class=\"hh-room-right\">" +
                 (r.humidity ? "<span class=\"hh-room-hum\" style=\"color:" + COLOR.humidity + "\">" + esc(r.humidity) + "</span>" : "") +
-                "<span class=\"hh-bars\" title=\"otwarcie zaworu\">" + bars + "</span></span></div>" +
+                (free ? "" : "<span class=\"hh-bars\" title=\"otwarcie zaworu\">" + bars + "</span>") + "</span></div>" +
                 "<div class=\"hh-room-foot\"><span style=\"color:" + (r.manual ? COLOR.blue : COLOR.muted) + "\">" +
                 esc(r.targetLine) + (r.sensorLine ? "<br>" + r.sensorLine : "") + "</span>" +
                 "<a class=\"hh-btn hh-btn-small hh-room-schedule\" href=\"/config/rooms/schedule?id=" + encodeURIComponent(r.id) + "\">Harmonogram</a></div></div>";
