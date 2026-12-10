@@ -51,10 +51,13 @@
         if (st.at) {
             txt += ramp ? " Rozbieg dogrzewacza: " + fmt(ramp.min_per_c, 1) + " min na 1 °C zasilania, po 30 min ok. " +
                 fmt(ramp.reach_c, 1, " °C") + " (" + ramp.n + " startów)." : " Rozbieg dogrzewacza: za mało startów przy zimnej wodzie.";
-            txt += "<br><b>Planowanie</b>: nagrzewanie z k (okresy pełnego otwarcia), stygnięcie z jednego τ domu: " +
+            txt += "<br><b>Planowanie</b>: nagrzewanie z mocy grzejników (kalibracja, a bez niej moc albo wymiary z konfiguracji) " +
+                "i jednego współczynnika domu " + (st.heat_factor_used != null ? fmt(st.heat_factor_used, 2) : "0,70 (domyślny)") +
+                (st.heat_factor_n ? " (pojemność do nagrzewania / ze stygnięcia, mediana " + st.heat_factor_n + " okresów pełnego otwarcia)" : "") +
+                "; pomieszczenia bez mocy grzejników - k z nauki. Stygnięcie z jednego τ domu: " +
                 (st.house_tau_used != null ? fmt(st.house_tau_used, 0, " h") : "domyślne 80 h") +
                 (st.house_tau_n ? " (mediana " + st.house_tau_n + " nocnych okresów stygnięcia pomieszczeń z czujnikiem)" : "") +
-                ". Wartości k, τ i opóźnienia pomieszczeń poniżej - tylko podgląd, bez wpływu na planowanie.";
+                ". Wartości k, τ i opóźnienia pomieszczeń poniżej - podgląd.";
         }
         if ((st.reasons || []).length) { txt += "<br>" + st.reasons.map(esc).join("<br>"); }
         el("rn-status").innerHTML = txt;
@@ -64,7 +67,8 @@
                 var k = r.k_med != null ? "<b>" + fmt(r.k_med * 1000, 1) + "</b> (" + fmt(r.k_range[0] * 1000, 1) + "–" +
                     fmt(r.k_range[1] * 1000, 1) + ")" : "–";
                 k += ", " + r.k_n + " z " + (r.heat_periods != null ? r.heat_periods : r.k_n) + " okresów" +
-                    (r.k_on ? " – planowanie" : r.rads ? " – za mało, planowanie: moc grzejników" : " – za mało, planowanie: domyślne");
+                    (r.rads ? " – planowanie: moc grzejników" + (r.c_ratio != null ? " (to pomieszczenie: współczynnik " + fmt(r.c_ratio, 2) + ", " + r.c_ratio_n + " okr.)" : "")
+                        : r.k_on ? " – planowanie (brak mocy grzejników)" : " – za mało, planowanie: domyślne");
                 var tau = r.tau_med != null ? "<b>" + fmt(r.tau_med, 0) + "</b> (" + fmt(r.tau_range[0], 0) + "–" +
                     fmt(r.tau_range[1], 0) + ")" : "–";
                 tau += ", " + r.tau_n + " z " + (r.cool_periods != null ? r.cool_periods : r.tau_n) + " okresów" +
@@ -75,7 +79,7 @@
                     " (" + r.fixed_n + " okresów)" : (r.fixed_periods ? r.fixed_n + " z " + r.fixed_periods + " okresów – za mało" : "–");
                 return [esc(r.name), k, split, lag, tau, r.a_now != null ? fmt(r.a_now, 2, " °C/h") : "–"];
             })) + "<div class=\"settings-hint\">Pogrubione – mediana, w nawiasie rozrzut użytych okresów. k tylko z okresów pełnego otwarcia " +
-            "(wzrost co najmniej 0,3 °C) i używane w planowaniu (bez niego – moc grzejników z konfiguracji); τ i opóźnienie pomieszczeń – tylko podgląd " +
+            "(wzrost co najmniej 0,3 °C) i używane w planowaniu tylko bez mocy grzejników; τ i opóźnienie pomieszczeń – tylko podgląd " +
             "(planowanie: τ domu, opóźnienie wg typu grzejnika). " +
             "„Grzejniki stałe / EMS” – w pomieszczeniu z grzejnikiem z głowicą ręczną albo bez głowicy: k części stałej (CO pracuje, " +
             "głowica EMS zamknięta) i reszta k dla grzejników z głowicą EMS; podział między kilka grzejników z głowicą EMS - wg kalibracji. " +
