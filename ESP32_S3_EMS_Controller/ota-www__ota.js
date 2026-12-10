@@ -146,7 +146,7 @@
 
     nowButton.addEventListener("click", function () {
         if (!window.confirm("Zainstalować wersję " + pendingVersion + " od razu? Sterownik uruchomi się ponownie, " +
-            "także w trakcie pracy kotła lub dogrzewacza.")) {
+            "także w trakcie pracy kotła lub dogrzewacza - pracujące źródła ciepła nie są wyłączane.")) {
             return;
         }
         var target = pendingVersion;
@@ -345,7 +345,7 @@
         if (!window.confirm("Zainstalować wersję " + latest.version + "? " +
             (when === "idle"
                 ? "Pliki zostaną wgrane teraz, a podmiana i restart sterownika - w przerwie, gdy ani kocioł, ani dogrzewacz nie pracują."
-                : "Sterownik uruchomi się ponownie od razu, także w trakcie pracy kotła lub dogrzewacza.") +
+                : "Sterownik uruchomi się ponownie od razu, także w trakcie pracy kotła lub dogrzewacza - pracujące źródła ciepła nie są wyłączane.") +
             " Ustawienia i historia pozostaną bez zmian.")) {
             return;
         }
