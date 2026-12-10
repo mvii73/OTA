@@ -137,14 +137,17 @@
         prestart: "Nastawa algorytmu wygładzania - wcześniejszy start harmonogramu (kocioł grzeje dalej)",
         early_end: "Nastawa algorytmu wygładzania - wcześniejsze zakończenie harmonogramu (grzanie zostaje na dogrzewaczu)",
         no_start: "Nastawa algorytmu wygładzania - bez startu tuż przed końcem zakresu harmonogramu",
-        boost: "Nastawa algorytmu wygładzania - podbita zadana (kocioł grzeje dalej)"
+        hyst_off: "Zadana skorygowana przeciw taktowaniu - pomieszczenie wyłączone w granicy histerezy (grzanie zostaje na dogrzewaczu)",
+        hyst_on: "Zadana skorygowana przeciw taktowaniu - pomieszczenie włączone w granicy histerezy (kocioł grzeje dalej)",
+        queue: "Kolejka dogrzewacza - pomieszczenie czeka, grzeją pomieszczenia z większym niedogrzaniem"
     };
+    var SMOOTH_ICON = { hyst_off: "change_circle", hyst_on: "change_circle", queue: "hourglass_top" };
 
     function smoothIcon(r) {
         var kind = r.raw.smooth;
         if (!SMOOTH[kind]) { return null; }
-        var src = String(r.raw.source || "").replace(/^wygładzanie: /, "");
-        return { title: SMOOTH[kind] + (src ? ": " + src : ""), color: COLOR.blue, name: "airwave" };
+        var src = String(r.raw.source || "").replace(/^(wygładzanie|przeciw taktowaniu|kolejka dogrzewacza): /, "");
+        return { title: SMOOTH[kind] + (src ? ": " + src : ""), color: COLOR.blue, name: SMOOTH_ICON[kind] || "airwave" };
     }
 
     // zadana podniesiona przez wspolne grzanie strefy (ems/rooms_heating.py::zone_shared()) - ogniwo

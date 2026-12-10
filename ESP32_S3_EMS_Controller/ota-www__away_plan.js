@@ -332,8 +332,8 @@
         el("ap-rooms").innerHTML = "<table class=\"history-table\" style=\"width:100%\"><thead><tr><th>Pomieszczenie</th>" +
             "<th>Stygnięcie τ</th><th>Grzejniki a</th><th>Straty H</th><th>Pojemność C</th><th>Na start</th><th>Na koniec</th></tr></thead><tbody>" +
             data.rooms.map(function (r) {
-                return "<tr><td>" + esc(r.name) + "</td><td>" + fmt(r.tau_h, 0) + " h" + (r.tau_learned ? "" : " (domyślne)") + "</td><td>" +
-                    fmt(r.a, 2) + " °C/h" + (r.k ? " (z nauki, k " + fmt(r.k * 1000, 1) + "‰/K)" : r.a_learned ? "" : " (domyślne)") +
+                return "<tr><td>" + esc(r.name) + "</td><td>" + fmt(r.tau_h, 0) + " h" + (r.tau_learned ? " (dom)" : " (domyślne)") + "</td><td>" +
+                    fmt(r.a, 2) + " °C/h" + " (" + (r.a_src === "grzejniki" ? "z mocy grzejników" : r.a_src === "nauka" ? "z nauki - brak mocy grzejników" : "domyślne") + ")" +
                     "</td><td>" + fmt(r.weight_kw_k * 1000, 0) + " W/K</td><td>" +
                     fmt(r.c_kwh_k, 1) + " kWh/K</td><td>" + fmt(r.start_temp, 1) + " °C</td><td>" + fmt(r.end_target, 1) + " °C</td></tr>";
             }).join("") + "</tbody></table>";

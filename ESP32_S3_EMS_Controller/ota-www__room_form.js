@@ -876,8 +876,8 @@
         document.getElementById("room-forecast-hint").textContent =
             (draft ? "Symulacja harmonogramu z ekranu (jeszcze niezapisanego - zapisz, aby obowiązywał). " : "") +
             "Start: " + fmt(f.start_temp, 1) + " °C (" + f.start_src + "). Model pomieszczenia: wychładzanie τ = " +
-            fmt(f.tau_h, 0) + " h (" + (f.tau_learned ? "wyuczone" : "domyślne") + "), nagrzewanie ok. " +
-            fmt(f.rate_c_h, 2) + " °C/h (" + (f.rate_learned ? "wyuczone" : "domyślne") + "). " +
+            fmt(f.tau_h, 0) + " h (" + (f.tau_learned ? "τ domu z nauki" : "domyślne") + "), nagrzewanie ok. " +
+            fmt(f.rate_c_h, 2) + " °C/h (" + (f.rate_learned ? "z mocy grzejników" : "domyślne") + "). " +
             "Wariant od końca jak w Symulacji ogrzewania: grzanie zaczyna się tak, by zadana była osiągnięta na początek zakresu; " +
             "temperatura zewnętrzna z prognozy. Bez limitu mocy źródła ciepła. Zmiana harmonogramu przelicza symulację po sekundzie. " +
             "Najedź na wykres, aby zobaczyć wartości godzin.";
