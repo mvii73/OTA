@@ -427,12 +427,10 @@
 
     function minutes(hhmm) { var p = String(hhmm).split(":"); return Number(p[0]) * 60 + Number(p[1]); }
 
+    // zadana zasobnika - sama temperatura (do kiedy - widac na osi planu i w przycisku grzania)
     function targetText(t) {
         if (!t || t.temp == null) { return "Wył."; }
-        var s = fmt(t.temp, 0, " °C");
-        if (t.until) { s += t.until === "24:00" || t.until === "00:00" ? " do północy" : " do " + t.until; }
-        if (t.tomorrow) { s += " (jutro)"; }
-        return s;
+        return fmt(t.temp, 0, " °C");
     }
 
     function pumpState(c) {
@@ -503,6 +501,9 @@
             configured: true,
             sensor: w.sensor_name || "Zbiornik",
             temp: fmt(w.temp_c, 1, " °C"), tempColor: tankColor(w.temp_c), fill: fill,
+            // obieg cyrkulacji (czujniki z konfiguracji CWU) - null, gdy nie ma zadnego
+            circ: w.circ_supply_c != null || w.circ_return_c != null
+                ? { supply: fmt(w.circ_supply_c, 1, " °C"), ret: fmt(w.circ_return_c, 1, " °C") } : null,
             target: w.control_enabled === false ? "EMS nie steruje" : targetText(w.target),
             heating: !!w.heating,
             heater: { name: w.heater_name || "Grzałka", state: heaterState, energy: fmt(w.energy_today_kwh, 2, " kWh"), control: w.control_enabled ? "włączone" : "wyłączone" },
@@ -706,6 +707,8 @@
         html += "<div class=\"hh-card hh-tank-card\">" + tankSvg(m) + "<div><div class=\"hh-muted\">" + esc(m.sensor) + "</div>" +
             "<div class=\"hh-big\" style=\"color:" + m.tempColor + "\">" + esc(m.temp) + "</div>" +
             "<div class=\"hh-muted\">Zadana</div><div class=\"hh-mid\">" + esc(m.target) + "</div>" +
+            (m.circ ? "<div class=\"hh-muted\">Cyrkulacja</div><div class=\"hh-circ-temps\">zasilanie <b>" + esc(m.circ.supply) +
+                "</b><br>powrót <b>" + esc(m.circ.ret) + "</b></div>" : "") +
             "<div class=\"hh-state\" style=\"color:" + (m.heating ? COLOR.warm : COLOR.muted) + "\">● " + (m.heating ? "Grzeje" : "Czeka") + "</div></div></div>";
 
         html += "<div class=\"hh-card\"><div class=\"hh-card-title\">" + esc(m.heater.name) + "</div>" +

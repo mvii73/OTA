@@ -45,6 +45,8 @@
     var circRooms = el("wh-circ-rooms");
     var circDeviceWarning = el("wh-circ-device-warning");
     var circMinutes = el("wh-circ-minutes");
+    var circSupply = el("wh-circ-supply");
+    var circReturn = el("wh-circ-return");
     var roomDefs = {};
 
     var enabledInput = el("wh-enabled");
@@ -368,6 +370,8 @@
         circEnabled.checked = !!circ.enabled;
         setSelectValue(circDevice, circ.device_id);
         circMinutes.value = circ.run_minutes != null ? circ.run_minutes : 3;
+        setSelectValue(circSupply, circ.supply_sensor_id);
+        setSelectValue(circReturn, circ.return_sensor_id);
         renderCircRooms(circ.room_ids);
         checkCircDevice();
         enabledInput.checked = !!cfg.enabled;
@@ -408,9 +412,12 @@
 
         roomDefs = res[3] || {};
 
-        fillSelect(sensorSelect, Object.keys(sensors).filter(function (id) {
+        var tempSensors = Object.keys(sensors).filter(function (id) {
             return NO_TEMPERATURE_KINDS.indexOf(sensors[id].kind) === -1;
-        }).map(function (id) { return { id: id, name: sensors[id].name }; }));
+        }).map(function (id) { return { id: id, name: sensors[id].name }; });
+        fillSelect(sensorSelect, tempSensors);
+        fillSelect(circSupply, tempSensors);
+        fillSelect(circReturn, tempSensors);
 
         fillForm(cfg);
 
@@ -503,6 +510,8 @@
                     return cb.checked;
                 }).map(function (cb) { return cb.value; }),
                 run_minutes: parseInt(circMinutes.value, 10),
+                supply_sensor_id: circSupply.value || null,
+                return_sensor_id: circReturn.value || null,
             },
         };
 
