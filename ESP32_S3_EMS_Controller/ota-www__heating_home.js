@@ -19,10 +19,10 @@
     };
 
     var MODES = {
-        hybrid_plan: ["Hybrydowy z predykcją", "Do mocy dogrzewacza tylko dogrzewacz, powyżej tylko kocioł; pomieszczenia nagrzewane planowo przed zakresem harmonogramu. Kocioł nie zastępuje zablokowanego dogrzewacza."],
-        boiler_takeover: ["Hybrydowy", "Do mocy dogrzewacza tylko dogrzewacz, powyżej kocioł przejmuje całość. Kocioł pomaga dogrzewaczowi i zastępuje go, gdy jest zablokowany."],
-        boiler_only: ["Tylko kocioł", "Dogrzewacz nie jest używany."],
-        heater_only: ["Tylko dogrzewacz", "Kocioł nie jest używany."]
+        hybrid_plan: ["Hybrydowy", "Do mocy dogrzewacza tylko dogrzewacz, powyżej tylko kocioł; pomieszczenia nagrzewane planowo przed zakresem harmonogramu. Kocioł nie zastępuje zablokowanego dogrzewacza."],
+        boiler_takeover: ["Hybrydowy w dzień", "W taniej strefie tylko dogrzewacz (kocioł się nie włącza). W pozostałych: do mocy dogrzewacza tylko dogrzewacz, powyżej kocioł przejmuje całość; kocioł pomaga dogrzewaczowi i zastępuje go, gdy jest zablokowany. Pomieszczenia nagrzewane planowo przed zakresem harmonogramu."],
+        boiler_only: ["Tylko kocioł", "Dogrzewacz nie jest używany; pomieszczenia nagrzewane planowo przed zakresem harmonogramu."],
+        heater_only: ["Tylko dogrzewacz", "Kocioł nie jest używany; pomieszczenia nagrzewane planowo przed zakresem harmonogramu."]
     };
 
     function el(id) { return document.getElementById(id); }
@@ -68,15 +68,18 @@
 
     // GRZEJNIK pomieszczenia (pole "radiators" z /display/heating): {lit 0-5, color, title, text}
     var DARK = "#374151";
+    function radOpen(rad) { return rad.valve_pct != null ? rad.valve_pct : 100; }
+    function openText(rad) { return "stałe otwarcie: " + fmt(radOpen(rad), 0, " %"); }
+
     function radInfo(rad) {
         if (rad.control === "manual") {
             var k = rad.knob;
             return { lit: Math.ceil(k || 0), color: DARK, title: "pozycja głowicy ręcznej",
-                text: "głowica ręczna " + (k <= 0 ? "*" : String(k).replace(".", ",")) + (rad.knob_c != null && k > 0 ? " (ok. " + fmt(rad.knob_c, 0, " °C") + ")" : "") };
+                text: "głowica ręczna: " + (k <= 0 ? "*" : String(k).replace(".", ",")) + (rad.knob_c != null && k > 0 ? " (ok. " + fmt(rad.knob_c, 0, " °C") + ")" : "") };
         }
         if (rad.control === "none") {
-            var p = rad.valve_pct != null ? rad.valve_pct : 100;
-            return { lit: Math.ceil(p / 20), color: DARK, title: "stałe otwarcie zaworu", text: "bez głowicy, zawór " + fmt(p, 0, " %") };
+            var p = radOpen(rad);
+            return { lit: Math.ceil(p / 20), color: DARK, title: "stałe otwarcie zaworu", text: null };
         }
         var lit = rad.valve != null ? Math.max(0, Math.min(5, Math.floor((rad.valve * 5 + 99) / 100))) : (rad.open ? 5 : 0);
         return { lit: lit, color: COLOR.hot, title: "otwarcie zaworu", text: null };
@@ -189,34 +192,40 @@
     // opis pod temperatura: "temperatura zadana: 20,0 °C (-0,5)" (w nawiasie temperatura minus zadana)
     function targetLine(r) {
         if (r.heating == null) {
+            var rads = r.radiators || [];
+            if (rads.length && rads[0].control === "none") { return openText(rads[0]); }
             var p = r.free_radiator_pos;
-            if (p == null) { return r.free_radiator_temp != null ? "głowica ręczna " + fmt(r.free_radiator_temp, 1, " °C") : ""; }
-            return "głowica ręczna " + (p <= 0 ? "* (ochrona przed zamarzaniem)" : String(p).replace(".", ",") +
+            if (p == null) { return r.free_radiator_temp != null ? "głowica ręczna: " + fmt(r.free_radiator_temp, 1, " °C") : ""; }
+            return "głowica ręczna: " + (p <= 0 ? "* (ochrona przed zamarzaniem)" : String(p).replace(".", ",") +
                 (r.free_radiator_temp != null ? " (ok. " + fmt(r.free_radiator_temp, 0, " °C") + ")" : ""));
         }
         var d = r.temp == null || r.target == null ? null : Math.round((r.temp - r.target) * 10) / 10;
-        return "temperatura zadana: " + fmt(r.target, 1, " °C") + (d == null ? "" : " (" + (d > 0 ? "+" : "") + fmt(d, 1) + ")") +
+        // grzejnik bez glowicy obok glowicy EMS - stale otwarcie w opisie
+        var none = (r.radiators || []).filter(function (rad) { return rad.control === "none"; })
+            .map(function (rad) { return openText(rad) + "\n"; }).join("");
+        return none + "temperatura zadana: " + fmt(r.target, 1, " °C") + (d == null ? "" : " (" + (d > 0 ? "+" : "") + fmt(d, 1) + ")") +
             // tryb Away - grzanie tania energia do harmonogramu (ems/cheap_heat.py)
             (r.charge_to != null ? ", tania energia do " + fmt(r.charge_to, 1, " °C") : "");
     }
 
     // drugi pomiar temperatury (glowny jest w wierszu temperatury): przy temperaturze z czujnika
-    // pomieszczenia "czujnik głowicy: 20,3 °C", przy temperaturze z glowicy "czujnik zewnętrzny:
-    // 22,4 °C"; w nawiasie wiek odczytu, offline - wartosc przekreslona. HTML albo null -
+    // pomieszczenia "czujnik głowicy: 5 min.", przy temperaturze z glowicy "czujnik zewnętrzny:
+    // 5 min." - sam wiek odczytu, offline - przekreslony. HTML albo null -
     // pomieszczenie nie ma drugiego urzadzenia (bez wiersza)
     function ageText(s) {
         if (s == null) { return ""; }
-        if (s < 60) { return " (< 1 min.)"; }
-        if (s < 3600) { return " (" + Math.floor(s / 60) + " min.)"; }
-        if (s < 86400) { return " (" + Math.floor(s / 3600) + " godz.)"; }
-        return " (" + Math.floor(s / 86400) + " dn.)";
+        if (s < 60) { return "< 1 min."; }
+        if (s < 3600) { return Math.floor(s / 60) + " min."; }
+        if (s < 86400) { return Math.floor(s / 3600) + " godz."; }
+        return Math.floor(s / 86400) + " dn.";
     }
 
+    // tylko wiek odczytu (temperatura jest w wierszu glownym), offline - przekreslony
     function sensorLine(r) {
         function line(label, v, info) {
-            var value = esc(v == null ? "brak odczytu" : fmt(v, 1, " °C"));
+            var value = esc(v == null ? "brak odczytu" : (ageText(info && info.age_s) || "odczyt"));
             if (info && !info.online) { value = "<s title=\"offline\">" + value + "</s>"; }
-            return esc(label) + ": " + value + esc(ageText(info && info.age_s));
+            return esc(label) + ": " + value;
         }
         var lines = [];
         if (r.has_sensor) { lines.push(line("czujnik zewnętrzny", r.sensor_temp, r.sensor_info)); }
@@ -594,7 +603,7 @@
                 : barsHtml(free ? Math.ceil(r.raw.free_radiator_pos || 0) : r.bars, free ? DARK : COLOR.hot, free ? "pozycja głowicy ręcznej" : "otwarcie zaworu");
             var extra = rads.slice(1).map(function (rad) {
                 var info = radInfo(rad);
-                var text = info.text || ("zadana " + fmt(r.setpoint, 1, " °C"));
+                var text = info.text || "";
                 return "<div class=\"hh-room-rad\"><span class=\"hh-rad-temp\">" + (rad.temp != null ? esc(fmt(rad.temp, 1, " °C")) : "") + "</span>" +
                     "<span class=\"hh-rad-text\">" + esc(text) + "</span>" + barsHtml(info.lit, info.color, info.title) + "</div>";
             }).join("");
@@ -606,7 +615,7 @@
                 (r.humidity ? "<span class=\"hh-room-hum\" style=\"color:" + COLOR.humidity + "\">" + esc(r.humidity) + "</span>" : "") +
                 bars + "</span></div>" + extra +
                 "<div class=\"hh-room-foot\"><span style=\"color:" + (r.manual ? COLOR.blue : COLOR.muted) + "\">" +
-                esc(r.targetLine) + (r.sensorLine && !free ? "<br>" + r.sensorLine : "") + "</span>" +
+                esc(r.targetLine).replace(/\n/g, "<br>") + (r.sensorLine && !free ? "<br>" + r.sensorLine : "") + "</span>" +
                 // bez glowicy EMS - bez drugiego pomiaru (dublowal glowny) i bez harmonogramu
                 (free ? "" : "<a class=\"hh-btn hh-btn-small hh-room-schedule\" href=\"/config/rooms/schedule?id=" + encodeURIComponent(r.id) + "\">Harmonogram</a>") + "</div></div>";
         }).join("") + "</div></div>";
