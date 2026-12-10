@@ -151,6 +151,8 @@
         if (d.strategy !== "heater_only") {
             rows.push(["Kocioł", fmt(t.boiler_kwh, 1) + " kWh"]);
             rows.push(["Starty kotła", String(t.boiler_starts)]);
+            // przeciw taktowaniu (ems/heating_plan.py) - czas, w ktorym przelaczenie zrodla zostalo wstrzymane
+            if (t.anticycle_min) { rows.push(["Przeciw taktowaniu", t.anticycle_min + " min"]); }
         }
         if (t.unmet_kwh > 0) { rows.push(["Brak mocy dogrzewacza", fmt(t.unmet_kwh, 1) + " kWh"]); }
         el("hp-totals").innerHTML = "<div style=\"display:flex; flex-wrap:wrap; gap:8px 24px\">" + rows.map(function (r) {

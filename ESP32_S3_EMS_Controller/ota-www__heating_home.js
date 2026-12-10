@@ -141,13 +141,19 @@
         hyst_on: "Zadana skorygowana przeciw taktowaniu - pomieszczenie włączone w granicy histerezy (kocioł grzeje dalej)",
         queue: "Kolejka dogrzewacza - pomieszczenie czeka, grzeją pomieszczenia z większym niedogrzaniem"
     };
-    var SMOOTH_ICON = { hyst_off: "change_circle", hyst_on: "change_circle", queue: "hourglass_top" };
+    // przeciw taktowaniu - przekreslone "swap_vert" (Material Symbols, Apache 2.0; przekreslenie "/" w
+    // samej ikonie - wzdluz "\\" zjadaloby strzalki; jak icon_cycle na wyswietlaczu), kolejka - klepsydra
+    var SWAP_VERT_OFF = "<svg viewBox=\"0 -960 960 960\" width=\"32\" height=\"32\" fill=\"currentColor\" aria-hidden=\"true\"><mask id=\"hh-off-m\"><rect x=\"0\" y=\"-960\" width=\"960\" height=\"960\" fill=\"#fff\"/><line x1=\"150\" y1=\"-150\" x2=\"810\" y2=\"-810\" stroke=\"#000\" stroke-width=\"152\" stroke-linecap=\"round\"/></mask><path mask=\"url(#hh-off-m)\" d=\"M331.5-451.5Q320-463 320-480v-247l-75 75q-11 11-27.5 11T189-652q-12-12-12-28.5t12-28.5l143-143q6-6 13-8.5t15-2.5q8 0 15 2.5t13 8.5l144 144q12 12 11.5 28T531-652q-12 11-28 11.5T475-652l-75-75v247q0 17-11.5 28.5T360-440q-17 0-28.5-11.5ZM585-99.5q-7-2.5-13-8.5L428-252q-12-12-11.5-28t12.5-28q12-11 28-11.5t28 11.5l75 75v-247q0-17 11.5-28.5T600-520q17 0 28.5 11.5T640-480v247l75-75q11-11 27.5-11t28.5 11q12 12 12 28.5T771-251L628-108q-6 6-13 8.5T600-97q-8 0-15-2.5Z\"/><line x1=\"150\" y1=\"-150\" x2=\"810\" y2=\"-810\" stroke=\"currentColor\" stroke-width=\"72\" stroke-linecap=\"round\"/></svg>";
+    // klepsydra - Material Icons "hourglass_top" (Apache 2.0, wersja klasyczna; jak icon_queue na wyswietlaczu)
+    var HOURGLASS_TOP = "<svg viewBox=\"0 0 24 24\" width=\"32\" height=\"32\" fill=\"currentColor\" aria-hidden=\"true\">" +
+        "<path d=\"M6,2l0.01,6L10,12l-3.99,4.01L6,22h12v-6l-4-4l4-3.99V2H6z M16,16.5V20H8v-3.5l4-4L16,16.5z\"/></svg>";
 
     function smoothIcon(r) {
         var kind = r.raw.smooth;
         if (!SMOOTH[kind]) { return null; }
         var src = String(r.raw.source || "").replace(/^(wygładzanie|przeciw taktowaniu|kolejka dogrzewacza): /, "");
-        return { title: SMOOTH[kind] + (src ? ": " + src : ""), color: COLOR.blue, name: SMOOTH_ICON[kind] || "airwave" };
+        return { title: SMOOTH[kind] + (src ? ": " + src : ""), color: COLOR.blue, name: "airwave",
+            svg: kind === "hyst_off" || kind === "hyst_on" ? SWAP_VERT_OFF : (kind === "queue" ? HOURGLASS_TOP : null) };
     }
 
     // zadana podniesiona przez wspolne grzanie strefy (ems/rooms_heating.py::zone_shared()) - ogniwo
@@ -187,6 +193,10 @@
         var icons = [presenceIcon(r.presence), manualIcon(r), smoothIcon(r), plannedIcon(r), zoneIcon(r), humidIcon(r), batteryIcon(r.raw.battery)].filter(Boolean);
         if (!icons.length) { return ""; }
         return "<span class=\"hh-room-icons\">" + icons.map(function (i) {
+            if (i.svg) {
+                return "<span class=\"hh-icon hh-icon-svg\" role=\"img\" style=\"color:" + i.color + "\" title=\"" +
+                    esc(i.title) + "\" aria-label=\"" + esc(i.title) + "\">" + i.svg + "</span>";
+            }
             return "<span class=\"material-symbols-rounded hh-icon" + (i.cls ? " " + i.cls : "") + "\" role=\"img\" style=\"color:" + i.color + "\" title=\"" +
                 esc(i.title) + "\" aria-label=\"" + esc(i.title) + "\">" + i.name + "</span>";
         }).join("") + "</span>";

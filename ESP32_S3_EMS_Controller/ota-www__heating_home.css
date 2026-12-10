@@ -123,6 +123,8 @@
 .hh-room-icons { display: flex; align-items: center; gap: 2px; align-self: center; }
 /* Material Symbols (www/heating_home.py) - wypelnione, kursor pomocy pod tooltip */
 .hh-icon { font-size: 32px; font-variation-settings: 'FILL' 1; cursor: help; }
+/* ikona SVG (przekreslone "swap_vert") - rozmiar jak ikony z fontu */
+.hh-icon-svg { display: inline-flex; width: 32px; height: 32px; }
 /* ludzik w glifie jest waski i niski - wiekszy rozmiar, ujemny margines, zeby nie rozpychal wiersza */
 .hh-icon-man { font-size: 42px; margin: -5px -6px; }
 .hh-room-foot { display: flex; align-items: center; gap: 12px; font-size: 14px; line-height: 1.3; }
