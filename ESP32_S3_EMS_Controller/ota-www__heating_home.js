@@ -69,17 +69,21 @@
     // GRZEJNIK pomieszczenia (pole "radiators" z /display/heating): {lit 0-5, color, title, text}
     var DARK = "#374151";
     function radOpen(rad) { return rad.valve_pct != null ? rad.valve_pct : 100; }
-    function openText(rad) { return "stałe otwarcie: " + fmt(radOpen(rad), 0, " %"); }
+
+    // grzejniki bez sterowania EMS (glowica reczna, bez glowicy) - bez opisu na kaflu: pozycje pokretla / stale
+    // otwarcie pokazuja paski grzejnika (tooltip)
 
     function radInfo(rad) {
         if (rad.control === "manual") {
             var k = rad.knob;
-            return { lit: Math.ceil(k || 0), color: DARK, title: "pozycja głowicy ręcznej",
-                text: "głowica ręczna: " + (k <= 0 ? "*" : String(k).replace(".", ",")) + (rad.knob_c != null && k > 0 ? " (ok. " + fmt(rad.knob_c, 0, " °C") + ")" : "") };
+            // pozycja tylko w podpowiedzi paskow (bez opisu na kaflu)
+            return { lit: Math.ceil(k || 0), color: DARK, text: null,
+                title: "głowica ręczna: " + (k == null ? "–" : k <= 0 ? "* (ochrona przed zamarzaniem)" : "poz. " + String(k).replace(".", ",") +
+                    (rad.knob_c != null ? " (ok. " + fmt(rad.knob_c, 0, " °C") + ")" : "")) };
         }
         if (rad.control === "none") {
             var p = radOpen(rad);
-            return { lit: Math.ceil(p / 20), color: DARK, title: "stałe otwarcie zaworu", text: null };
+            return { lit: Math.ceil(p / 20), color: DARK, title: "bez głowicy - stałe otwarcie zaworu " + fmt(p, 0, " %"), text: null };
         }
         var lit = rad.valve != null ? Math.max(0, Math.min(5, Math.floor((rad.valve * 5 + 99) / 100))) : (rad.open ? 5 : 0);
         return { lit: lit, color: COLOR.hot, title: "otwarcie zaworu", text: null };
@@ -204,18 +208,16 @@
 
     // opis pod temperatura: "temperatura zadana: 20,0 °C (-0,5)" (w nawiasie temperatura minus zadana)
     function targetLine(r) {
-        if (r.heating == null) {
-            var rads = r.radiators || [];
-            if (rads.length && rads[0].control === "none") { return openText(rads[0]); }
-            var p = r.free_radiator_pos;
-            if (p == null) { return r.free_radiator_temp != null ? "głowica ręczna: " + fmt(r.free_radiator_temp, 1, " °C") : ""; }
-            return "głowica ręczna: " + (p <= 0 ? "* (ochrona przed zamarzaniem)" : String(p).replace(".", ",") +
-                (r.free_radiator_temp != null ? " (ok. " + fmt(r.free_radiator_temp, 0, " °C") + ")" : ""));
-        }
+        // pomieszczenie bez glowicy EMS - bez opisu (pozycje pokretel / otwarcie pokazuja paski grzejnikow)
+        if (r.heating == null) { return ""; }
         var d = r.temp == null || r.target == null ? null : Math.round((r.temp - r.target) * 10) / 10;
-        // grzejnik bez glowicy obok glowicy EMS - stale otwarcie w opisie
-        var none = (r.radiators || []).filter(function (rad) { return rad.control === "none"; })
-            .map(function (rad) { return openText(rad) + "\n"; }).join("");
+        var none = "";
+        // kolejka dogrzewacza / wylaczenie przeciw taktowaniu: zadana z harmonogramu i zadana obnizona (zawor zamkniety)
+        if (r.schedule_target != null) {
+            var ds = r.temp == null ? null : Math.round((r.temp - r.schedule_target) * 10) / 10;
+            return none + "harmonogram: " + fmt(r.schedule_target, 1, " °C") + (ds == null ? "" : " (" + (ds > 0 ? "+" : "") + fmt(ds, 1) + ")") +
+                "\nzadana: " + fmt(r.target, 1, " °C");
+        }
         return none + "temperatura zadana: " + fmt(r.target, 1, " °C") + (d == null ? "" : " (" + (d > 0 ? "+" : "") + fmt(d, 1) + ")") +
             // tryb Away - grzanie tania energia do harmonogramu (ems/cheap_heat.py)
             (r.charge_to != null ? ", tania energia do " + fmt(r.charge_to, 1, " °C") : "");
@@ -235,15 +237,16 @@
 
     // tylko wiek odczytu (temperatura jest w wierszu glownym), offline - przekreslony
     function sensorLine(r) {
-        function line(label, v, info) {
-            var value = esc(v == null ? "brak odczytu" : (ageText(info && info.age_s) || "odczyt"));
+        // "odczyt: 5 min. (zewn.)" / "odczyt: 5 min. (głowica)" - wiek odczytu i jego zrodlo
+        function line(source, v, info) {
+            var value = esc(v == null ? "brak" : (ageText(info && info.age_s) || "jest"));
             if (info && !info.online) { value = "<s title=\"offline\">" + value + "</s>"; }
-            return esc(label) + ": " + value;
+            return "odczyt: " + value + " (" + esc(source) + ")";
         }
         var lines = [];
-        if (r.has_sensor) { lines.push(line("czujnik zewnętrzny", r.sensor_temp, r.sensor_info)); }
+        if (r.has_sensor) { lines.push(line("zewn.", r.sensor_temp, r.sensor_info)); }
         // glowica na czujniku zewnetrznym podaje ten sam odczyt - bez osobnego wiersza
-        if (r.has_trv && !r.trv_external) { lines.push(line("czujnik głowicy", r.trv_temp && r.trv_temp.temp, r.trv_temp)); }
+        if (r.has_trv && !r.trv_external) { lines.push(line("głowica", r.trv_temp && r.trv_temp.temp, r.trv_temp)); }
         return lines.length ? lines.join("<br>") : null;
     }
 
