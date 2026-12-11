@@ -311,12 +311,20 @@
             svg += '<text x="' + (PAD_L - 4) + '" y="' + (y + 8) + '" font-size="9" text-anchor="end" fill="currentColor" fill-opacity="0.7">' +
                 s.short + '</text>';
 
-            for (var i = 0; i < data.t.length; i++) {
-                if (s.values[i] === 1) {
-                    var x0 = xOf(data.t[i]);
-                    var x1 = i + 1 < data.t.length ? xOf(data.t[i + 1]) : x0 + (W - PAD_L - PAD_R) * data.step_s / (t1 - t0);
-                    svg += '<rect x="' + x0.toFixed(1) + '" y="' + y + '" width="' + Math.max(1, x1 - x0).toFixed(1) + '" height="10" fill="' + s.color + '"/>';
-                }
+            // kolejne probki ze stanem 1 - jeden pasek z podpowiedzia "od - do (czas)"
+            var i = 0;
+            while (i < data.t.length) {
+                if (s.values[i] !== 1) { i++; continue; }
+                var j = i;
+                while (j + 1 < data.t.length && s.values[j + 1] === 1) { j++; }
+                var from = data.t[i];
+                var to = j + 1 < data.t.length ? data.t[j + 1] : data.t[j] + (data.step_s || 300);
+                var x0 = xOf(from), x1 = xOf(to);
+                var mins = Math.round((to - from) / 60);
+                var dur = mins >= 60 ? Math.floor(mins / 60) + " h " + (mins % 60) + " min" : mins + " min";
+                svg += '<rect x="' + x0.toFixed(1) + '" y="' + y + '" width="' + Math.max(1, x1 - x0).toFixed(1) + '" height="10" fill="' + s.color +
+                    '"><title>' + (s.label || s.short) + ': ' + hhmm(from) + ' – ' + hhmm(to) + ' (' + dur + ')</title></rect>';
+                i = j + 1;
             }
         });
 

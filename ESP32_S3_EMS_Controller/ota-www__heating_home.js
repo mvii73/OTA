@@ -1028,6 +1028,25 @@
     // editing - id wykresu z otwarta edycja (zaznaczenie od razu przerysowuje wykres).
 
     var charts = null, editing = null, chartsLoaded = false;
+    // ZAKLADKI: widoczny jeden wykres - aktywna zakladka (pozycja na liscie pamietana w tej przegladarce)
+    var CHART_TAB_KEY = "heating.chartTab", activeChart = null;
+
+    function activeChartObj() {
+        if (!charts.length) { activeChart = null; return null; }
+        var c = chartById(activeChart);
+        if (!c) {
+            var i = Math.min(charts.length - 1, Math.max(0, Number(stored(CHART_TAB_KEY)) || 0));
+            c = charts[i];
+            activeChart = c.id;
+        }
+        return c;
+    }
+
+    function setActiveChart(id) {
+        activeChart = id;
+        var c = chartById(id);
+        if (c) { store(CHART_TAB_KEY, String(charts.indexOf(c))); }
+    }
     var chartSave = { source: "default", dirty: false, choosing: false, error: "" };
 
     function setCharts(list) {
@@ -1168,7 +1187,8 @@
         return "<div class=\"hh-chart-card\" data-chart=\"" + c.id + "\">" +
             "<div class=\"hh-chart-head\"><span class=\"hero-chart-title hh-chart-title\" data-cact=\"edit\" data-cid=\"" + c.id +
             "\" title=\"Nazwa i wartości wykresu\">" + esc(c.title) + "</span><span class=\"hh-chart-actions\">" +
-            btn("edit", editing === c.id ? "Zamknij" : "Edytuj", "Nazwa i wartości wykresu") + btn("up", "↑", "Wyżej", i === 0) + btn("down", "↓", "Niżej", i === charts.length - 1) +
+            btn("edit", editing === c.id ? "Zamknij" : "Edytuj", "Nazwa i wartości wykresu") + btn("up", "←", "Przesuń zakładkę w lewo", i === 0) +
+            btn("down", "→", "Przesuń zakładkę w prawo", i === charts.length - 1) +
             btn("del", "Usuń") + "</span></div>" +
             (editing === c.id ? editorHtml(c) : "") +
             "<div class=\"hh-chart-plot\">" + plotHtml(c) + "</div></div>";
@@ -1180,7 +1200,13 @@
         if (!charts) { setCharts(null); }
         var range = state.chart && window.__heatingChart.timeRange(state.chart.data, state.chart.hours);
         renderSaveBar();
-        body.innerHTML = (charts.length ? charts.map(cardHtml).join("") : "<div class=\"hero-chart-note\">Brak wykresów - dodaj wykres przyciskiem „+ Dodaj wykres”.</div>") +
+        var active = activeChartObj();
+        var tabs = "<div class=\"hh-chart-tabs\" role=\"tablist\">" + charts.map(function (c) {
+            var on = active && c.id === active.id;
+            return "<button type=\"button\" role=\"tab\" draggable=\"true\" title=\"Przeciągnij, aby zmienić kolejność\" aria-selected=\"" + (on ? "true" : "false") +
+                "\" class=\"hh-chart-tab" + (on ? " active" : "") + "\" data-cact=\"tab\" data-cid=\"" + c.id + "\">" + esc(c.title) + "</button>";
+        }).join("") + "<button type=\"button\" class=\"hh-chart-tab hh-chart-tab-add\" data-cact=\"add\" title=\"Dodaj wykres\" aria-label=\"Dodaj wykres\">+</button></div>";
+        body.innerHTML = tabs + (active ? cardHtml(active, charts.indexOf(active)) : "<div class=\"hero-chart-note\">Brak wykresów - dodaj wykres przyciskiem „+”.</div>") +
             (range && range.note ? "<div class=\"hero-chart-note\">" + esc(range.note) + "</div>" : "");
     }
 
@@ -1211,10 +1237,13 @@
             var next = charts.reduce(function (m, x) { return Math.max(m, x.id); }, 0) + 1;
             charts.push({ id: next, title: "Wykres " + (charts.length + 1), keys: [] });
             editing = next;
+            setActiveChart(next);
             markDirty();
             renderChart();
-            var card = document.querySelector("[data-chart=\"" + next + "\"]");
-            if (card && card.scrollIntoView) { card.scrollIntoView({ block: "nearest" }); }
+            return;
+        }
+        if (act === "tab") {
+            if (id !== activeChart) { editing = null; setActiveChart(id); renderChart(); }
             return;
         }
         if (act === "defaults") {
@@ -1233,11 +1262,67 @@
             if (!confirm("Usunąć wykres „" + c.title + "”?")) { return; }
             charts.splice(i, 1);
             if (editing === id) { editing = null; }
+            if (charts.length) { setActiveChart(charts[Math.min(i, charts.length - 1)].id); } else { activeChart = null; }
             markDirty();
         }
-        else if (act === "up" && i > 0) { charts.splice(i - 1, 0, charts.splice(i, 1)[0]); markDirty(); }
-        else if (act === "down" && i < charts.length - 1) { charts.splice(i + 1, 0, charts.splice(i, 1)[0]); markDirty(); }
+        else if (act === "up" && i > 0) { charts.splice(i - 1, 0, charts.splice(i, 1)[0]); setActiveChart(id); markDirty(); }
+        else if (act === "down" && i < charts.length - 1) { charts.splice(i + 1, 0, charts.splice(i, 1)[0]); setActiveChart(id); markDirty(); }
         renderChart();
+    }
+
+    // przeciaganie zakladek (mysz) - zmiana kolejnosci; na dotyku przyciski "←" / "→"
+    var dragId = null;
+
+    function tabOf(e) { return e.target.closest && e.target.closest(".hh-chart-tab[data-cid]"); }
+
+    function clearDragMarks() {
+        Array.prototype.forEach.call(document.querySelectorAll(".hh-chart-tab.drag-before, .hh-chart-tab.drag-after"), function (t) {
+            t.classList.remove("drag-before", "drag-after");
+        });
+    }
+
+    function onTabDragStart(e) {
+        var t = tabOf(e);
+        if (!t) { return; }
+        dragId = Number(t.getAttribute("data-cid"));
+        t.classList.add("dragging");
+        try { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(dragId)); } catch (err) { /* stara przegladarka */ }
+    }
+
+    function dropAfter(t, e) {
+        var r = t.getBoundingClientRect();
+        return e.clientX > r.left + r.width / 2;
+    }
+
+    function onTabDragOver(e) {
+        var t = tabOf(e);
+        if (dragId === null || !t) { return; }
+        e.preventDefault();
+        clearDragMarks();
+        if (Number(t.getAttribute("data-cid")) !== dragId) { t.classList.add(dropAfter(t, e) ? "drag-after" : "drag-before"); }
+    }
+
+    function onTabDrop(e) {
+        var t = tabOf(e);
+        if (dragId === null || !t) { return; }
+        e.preventDefault();
+        var target = Number(t.getAttribute("data-cid")), after = dropAfter(t, e);
+        var moved = chartById(dragId);
+        clearDragMarks();
+        if (!moved || target === dragId) { dragId = null; return; }
+        charts.splice(charts.indexOf(moved), 1);
+        var at = charts.indexOf(chartById(target)) + (after ? 1 : 0);
+        charts.splice(at, 0, moved);
+        setActiveChart(moved.id);
+        dragId = null;
+        markDirty();
+        renderChart();
+    }
+
+    function onTabDragEnd() {
+        dragId = null;
+        clearDragMarks();
+        Array.prototype.forEach.call(document.querySelectorAll(".hh-chart-tab.dragging"), function (t) { t.classList.remove("dragging"); });
     }
 
     function onChartChange(e) {
@@ -1257,6 +1342,8 @@
             markDirty();
             var title = document.querySelector("[data-chart=\"" + nc.id + "\"] .hh-chart-head .hero-chart-title");
             if (title) { title.textContent = nc.title; }
+            var tab = document.querySelector(".hh-chart-tab[data-cid=\"" + nc.id + "\"]");
+            if (tab) { tab.textContent = nc.title; }
         }
     }
 
@@ -1443,6 +1530,10 @@
         });
         el("hh-chart-pane").addEventListener("click", onChartClick);
         el("hh-chart").addEventListener("change", onChartChange);
+        el("hh-chart").addEventListener("dragstart", onTabDragStart);
+        el("hh-chart").addEventListener("dragover", onTabDragOver);
+        el("hh-chart").addEventListener("drop", onTabDrop);
+        el("hh-chart").addEventListener("dragend", onTabDragEnd);
         // nazwa wykresu na biezaco (zdarzenie "change" dopiero po wyjsciu z pola)
         el("hh-chart").addEventListener("input", function (e) {
             var id = e.target.getAttribute("data-cname");
