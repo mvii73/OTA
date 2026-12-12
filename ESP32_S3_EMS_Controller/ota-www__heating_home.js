@@ -1465,6 +1465,13 @@
                     num(g.measured_kw, 2) + " kW", num(g.model_kw, 2) + " kW", diff(g.diff_pct)]);
             });
             html += reportTable(["Zapotrzebowanie: model a pomiar", "Zmierzone", "Model", "Model względem pomiaru"], dcRows);
+            if (dc.design_real_kw != null) {
+                html += reportTable(["Straty budynku (przy " + num(dc.design_outdoor_c, 0) + " °C)", "Konfiguracja", "Z pomiaru"],
+                    [["obliczeniowe", num(dc.design_cfg_kw, 1) + " kW", num(dc.design_real_kw, 1) + " kW"]]);
+                html += '<div class="settings-hint" style="padding-top:6px">Z pomiaru – straty z konfiguracji × pomiar / model (wyżej, razem). ' +
+                    'Zawiera ciepło z grzejników bez sterowania i rur; jeden dzień to orientacyjnie, przed zmianą konfiguracji ' +
+                    'porównaj kilka dni.</div>';
+            }
             html += '<div class="settings-hint" style="padding-top:6px">Zmierzone – moc oddana do grzejników i rur z bilansu dogrzewacza ' +
                 '(moc ' + num(dc.heater_kw, 1) + ' kW minus podgrzewanie wody w obiegu), tylko gdy grzeje sam dogrzewacz, a temperatura wody prawie ' +
                 'stoi (dokładność ok. ±0,2 kW). Model – zapotrzebowanie, z którego sterowanie wybiera źródło. Minus – model zaniża.</div>';
