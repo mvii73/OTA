@@ -143,6 +143,7 @@
         "boiler_min_above_max": "Moc minimalna kotła nie może być wyższa niż maksymalna.",
         "supply_min_not_below_max": "Zasilanie minimalne musi być niższe niż maksymalne.",
         "return_limit_not_below_max": "Próg ograniczania powrotu musi być niższy niż temperatura wyłączenia.",
+        "heater_stop_not_below_max": "Próg przerwy dogrzewacza musi być niższy niż jego maksymalna temperatura zasilania.",
         "diyless_min_above_max": "Błąd przy minimalnej modulacji nie może być większy niż przy maksymalnej.",
         "invalid_boiler_interface": "Niepoprawny interfejs do kotła.",
         "diyless_ip_required": "Sterowanie przez sterownik DIYLESS wymaga podania jego adresu IP.",

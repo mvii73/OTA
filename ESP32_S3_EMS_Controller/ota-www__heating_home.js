@@ -20,7 +20,7 @@
 
     var MODES = {
         hybrid_plan: ["Hybrydowy", "Do mocy dogrzewacza tylko dogrzewacz, powyżej tylko kocioł; pomieszczenia nagrzewane planowo przed zakresem harmonogramu. Kocioł nie zastępuje zablokowanego dogrzewacza."],
-        boiler_takeover: ["Hybrydowy w dzień", "W taniej strefie tylko dogrzewacz (kocioł się nie włącza). W pozostałych: do mocy dogrzewacza tylko dogrzewacz, powyżej kocioł przejmuje całość; kocioł pomaga dogrzewaczowi i zastępuje go, gdy jest zablokowany. Pomieszczenia nagrzewane planowo przed zakresem harmonogramu."],
+        boiler_takeover: ["Hybrydowy w dzień", "W taniej strefie tylko dogrzewacz (kocioł się nie włącza). W pozostałych godzinach dokładnie jak „Hybrydowy”. Pomieszczenia nagrzewane planowo przed zakresem harmonogramu."],
         boiler_only: ["Tylko kocioł", "Dogrzewacz nie jest używany; pomieszczenia nagrzewane planowo przed zakresem harmonogramu."],
         heater_only: ["Tylko dogrzewacz", "Kocioł nie jest używany; pomieszczenia nagrzewane planowo przed zakresem harmonogramu."]
     };
@@ -414,9 +414,8 @@
             // pod dogrzewaczem i pompa (na telefonie miedzy zrodlami a pomieszczeniami)
             tiles: [
                 ["Zapotrzebowanie", fmt(d.demand_kw, 1, " kW")],
-                // obnizone wg pomieszczen (tuz pod zadana) - w nawiasie krzywa
-                ["Zasilanie zadane", fmt(d.supply_target_c, 1, " °C") +
-                    (d.supply_trim_c > 0 && d.supply_curve_c != null ? " (krzywa " + fmt(d.supply_curve_c, 1, " °C") + ")" : "")],
+                // kociol - zadane; sam dogrzewacz - jego prog przerwy
+                ["Zasilanie zadane", fmt(d.supply_target_c, 1, " °C")],
                 ["Temperatura zewn.", fmt(d.outdoor_c, 1, " °C")],
                 // obliczony przeplyw obiegu CO (ems/heating_control.py::_flow()): dogrzewacz - z bilansu jego
                 // czujnikow, kociol - szacunek z modulacji ("~")
@@ -1566,8 +1565,9 @@
                 }));
             }
         } else {
-            html += '<div>Krzywa grzewcza z podbiciem za niedogrzanie (dopalanie i szybkie dogrzewanie): <b>' + num(sup.heater_curve_c, 1) + ' °C</b>' +
-                (sup.trim_c ? ' · obniżanie ' + num(sup.trim_c, 1) + ' °C' : '') + '</div>';
+            html += '<div>Dogrzewacz grzeje pełną mocą, dopóki pomieszczenia wołają o ciepło - przerwa przy zasilaniu dogrzewacza <b>' +
+                num(sup.heater_stop_c, 0) + ' °C</b> (wcześniej kandydaci), start po spadku do ' + num(sup.heater_restart_c, 0) + ' °C</div>' +
+                '<div>Krzywa grzewcza (dla kotła przy przejęciu): ' + num(sup.heater_curve_c, 1) + ' °C</div>';
         }
         html += '<div>Przed ogranicznikiem szybkości zmian ' + num(sup.before_ramp_c, 1) + ' °C → zadane <b>' + num(sup.final_c, 1) + ' °C</b>' +
             ' (granice ' + num(sup.min_c, 0) + '–' + num(sup.max_c, 0) + ' °C) · teraz zasilanie ' + num(d.supply_c, 1) + ' °C, powrót ' + num(d.return_c, 1) + ' °C</div></div>';
