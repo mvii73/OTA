@@ -104,6 +104,7 @@
     // bez ikony, gdy obecnosc nie wplynela na wybor (same godziny) albo brak czujnika
     var PRESENCE = {
         present: { color: COLOR.green, title: "Wykryto obecność - działa pozycja harmonogramu z obecnością" },
+        left: { color: COLOR.off, title: "Wyszedł - pomieszczenie stygnie (zadana za temperaturą, do temperatury bez obecności)", name: "directions_walk" },
         absent: { color: COLOR.off, title: "Nikogo nie było - wybrana inna pozycja harmonogramu" },
         error: { color: COLOR.red, title: "Błąd odczytu obecności - pozycja harmonogramu z obecnością działa bez odczytu" }
     };
@@ -113,7 +114,7 @@
 
     function presenceIcon(p) {
         if (!p) { return null; }
-        return { title: p.title, color: p.color, name: "man", cls: "hh-icon-man" };
+        return p.name ? { title: p.title, color: p.color, name: p.name } : { title: p.title, color: p.color, name: "man", cls: "hh-icon-man" };
     }
 
     // indywidualna (reczna) nastawa; tooltip - nastawa i koniec
@@ -678,7 +679,7 @@
     // tab: "co" | "cwu" | "charts" | "report"; report: {date, at, data} raportu dobowego; chart: historia dla chart.hours pobrana o chart.at
     // boostBusy / pumpBusy: napis przycisku grzania wody / pompy cyrkulacyjnej w czasie wysylania
     // (odswiezanie go nie nadpisuje)
-    var state = { heating: null, water: null, circulation: null, popup: null, tab: "co", chart: null, report: null, boostBusy: null, pumpBusy: null, gasBusy: null };
+    var state = { heating: null, water: null, circulation: null, popup: null, tab: "co", chart: null, report: null, explain: null, boostBusy: null, pumpBusy: null, gasBusy: null };
 
     function sectionHeader(title, note) {
         return "<div class=\"hh-head\"><span class=\"hh-title\">" + esc(title) + "</span>" + (note ? "<span class=\"hh-note\">" + esc(note) + "</span>" : "") + "</div>";
@@ -1495,10 +1496,89 @@
         box.innerHTML = html;
     }
 
+    // ---------- zapotrzebowanie i zasilanie (GET /heating/explain, ems/heating_control.py::explain()) ----------
+    // stan z ostatniego obrotu sterowania - co odswiezenie strony (REFRESH_MS)
+    var LEVEL_NAMES = { 0: "–", 1: "utrzymanie", 2: "dopalanie", 3: "szybkie dogrzewanie" };
+    var STATUS_NAMES = {
+        on: "liczy się",
+        queue: "czeka w kolejce dogrzewacza - liczy się do startu kotła",
+        fill: "dołączone z nadwyżki dogrzewacza - poza sumą",
+        hyst_off: "wyłączone przeciw taktowaniu",
+        off: "nie grzeje"
+    };
+    var SUPPLY_MODES = {
+        hold: "utrzymanie - krzywa",
+        cond1: "dopalanie - 1. próg kondensacji",
+        cond2: "dopalanie - 2. próg kondensacji",
+        fast: "szybkie dogrzewanie",
+        plan: "nagrzewanie planowane"
+    };
+
+    function loadExplain() {
+        return api("/heating/explain").then(function (d) { state.explain = d; renderExplain(); })
+            .catch(function () { el("hh-explain").innerHTML = '<div class="hh-empty">Nie udało się pobrać danych.</div>'; });
+    }
+
+    function kwText(v) { return v ? num(v, 2) : "–"; }
+
+    function renderExplain() {
+        var d = state.explain, box = el("hh-explain");
+        if (!d || d.error) { box.innerHTML = '<div class="hh-empty">' + esc(d ? d.error : "Brak danych") + '</div>'; return; }
+        var ex = d.explain || {}, sup = ex.supply || {};
+        var html = '<div class="settings-hint">Stan z ' + esc((d.at || "").slice(11, 19)) + ' · na zewnątrz ' + num(d.outdoor_c, 1) +
+            ' °C · histereza ' + num(d.hysteresis_c, 1) + ' °C · straty domu ' + num(d.loss_kw_per_k, 3) + ' kW/K</div>';
+
+        var order = { on: 0, queue: 1, fill: 2, hyst_off: 3, off: 4 };
+        var rooms = (d.rooms || []).slice().sort(function (a, b) {
+            return (order[a.status] - order[b.status]) || ((b.loss_kw || 0) + (b.boost_kw || 0) - (a.loss_kw || 0) - (a.boost_kw || 0));
+        });
+        html += '<div class="hh-explain-head">Zapotrzebowanie</div>' + reportTable(
+            ["Pomieszczenie", "Temperatura / zadana", "Zadana z", "Poziom", "Stan", "Straty kW", "Dopalanie kW"],
+            rooms.map(function (r) {
+                var counted = r.status === "on";
+                return [esc(r.name), num(r.temp, 1) + " / " + num(r.target, 1) + " °C", '<span class="settings-hint">' + esc(r.source || "") + '</span>',
+                    LEVEL_NAMES[r.level] || "–", STATUS_NAMES[r.status] || esc(r.status),
+                    counted ? kwText(r.loss_kw) : "–", counted ? kwText(r.boost_kw) : "–"];
+            }));
+        var free = (d.free_rooms || []).filter(function (f) { return f.kw; });
+        var block = d.heater_block;
+        html += '<div class="hh-explain-sum">' +
+            '<div>Straty wołających <b>' + num(d.base_kw, 2) + ' kW</b> + dopalanie <b>' + num(d.boost_kw, 2) + ' kW</b> + grzejniki bez sterowania <b>' +
+            num(d.free_kw, 2) + ' kW</b>' + (free.length ? ' (' + free.map(function (f) { return esc(f.name) + " " + num(f.kw, 2); }).join(", ") + ')' : '') +
+            ' = <b>' + num(d.demand_kw, 2) + ' kW</b></div>' +
+            '<div>Czekające w kolejce: ' + num(ex.queued_kw, 2) + ' kW · próg startu kotła ' + num(ex.start_kw, 1) + ' kW, wyłączenia ' + num(ex.stop_kw, 1) + ' kW</div>' +
+            (ex.heater_blocked ? '<div>Dogrzewacz zablokowany' + (block && (block.reason || block.text) ? ': ' + esc(block.reason || block.text) : '') + '</div>' : '') +
+            '<div>Decyzja: ' + ((ex.trail || []).length ? ex.trail.map(esc).join(" → ") : "–") + '</div>' +
+            (d.handover ? '<div>Przekazanie dogrzewaczowi: ' + esc(d.handover) + '</div>' : '') +
+            '<div>Teraz grzeje: <b>' + (d.boiler_on ? "kocioł" : d.heater_on ? "dogrzewacz" : "nic") + '</b></div></div>';
+
+        html += '<div class="hh-explain-head">Zasilanie</div><div class="hh-explain-sum">';
+        if (sup.boiler_model) {
+            var caps = sup.caps_c || [], dt = sup.boiler_dt;
+            html += '<div>Krzywa grzewcza (najwyższa zadana): <b>' + num(sup.curve_c, 1) + ' °C</b></div>' +
+                '<div>Progi kondensacji - zasilanie ' + caps.map(function (c) { return num(c, 1) + ' °C'; }).join(" / ") +
+                ' (różnica zasilanie-powrót ' + (dt ? num(dt, 1) + ' K z pomiaru' : '6 K domyślnie') +
+                '); dopalanie bierze pierwszy co najmniej 2 °C nad krzywą pomieszczenia, inaczej szybkie dogrzewanie</div>';
+            if ((sup.rooms || []).length) {
+                html += reportTable(["Pomieszczenie", "Tryb", "Zasilanie"], sup.rooms.map(function (r) {
+                    return [esc(r.name), SUPPLY_MODES[r.mode] || esc(r.mode),
+                        r.supply_c == null ? (r.mode === "plan" ? num(sup.plan_c, 1) + " °C (wspólnie)" : "–") : num(r.supply_c, 1) + " °C"];
+                }));
+            }
+        } else {
+            html += '<div>Krzywa grzewcza z podbiciem za niedogrzanie (dopalanie i szybkie dogrzewanie): <b>' + num(sup.heater_curve_c, 1) + ' °C</b>' +
+                (sup.trim_c ? ' · obniżanie ' + num(sup.trim_c, 1) + ' °C' : '') + '</div>';
+        }
+        html += '<div>Przed ogranicznikiem szybkości zmian ' + num(sup.before_ramp_c, 1) + ' °C → zadane <b>' + num(sup.final_c, 1) + ' °C</b>' +
+            ' (granice ' + num(sup.min_c, 0) + '–' + num(sup.max_c, 0) + ' °C) · teraz zasilanie ' + num(d.supply_c, 1) + ' °C, powrót ' + num(d.return_c, 1) + ' °C</div></div>';
+        box.innerHTML = html;
+    }
+
     // tylko widoczna zakladka; po kolei, nie rownolegle - serwer na ESP32 obsluguje jedno zadanie naraz
     function load() {
         if (state.tab === "charts") { return loadChart(); }
         if (state.tab === "report") { return loadReport(); }
+        if (state.tab === "explain") { return loadExplain(); }
         if (state.tab === "cwu") {
             return api("/display/waterHeater").then(function (d) { state.water = d; renderWater(); })
                 .catch(function () {})
@@ -1509,7 +1589,7 @@
     }
 
     function showTab(tab) {
-        if (["co", "cwu", "charts", "report"].indexOf(tab) < 0) { tab = "co"; }
+        if (["co", "cwu", "charts", "report", "explain"].indexOf(tab) < 0) { tab = "co"; }
         state.tab = tab;
         Array.prototype.forEach.call(document.querySelectorAll("#hh-tabs .dev-tab"), function (btn) {
             var active = btn.getAttribute("data-tab") === tab;

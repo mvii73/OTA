@@ -54,6 +54,66 @@ def _ota_restore():
 _ota_restore()
 gc.collect()
 
+
+# IMPORT KOPII USTAWIEN (core/backup.py::commit()) - pliki wgrane do
+# _import/ podmieniane TUTAJ, zanim main.py wczyta ustawienia (dzialajaca
+# petla nadpisalaby je stanem z RAM). Celowo bez importu core.backup.
+def _backup_apply():
+
+    import os
+
+    try:
+        os.stat("backup_import.json")
+    except OSError:
+        return
+
+    def makedirs(path):
+        cur = ""
+        for p in path.split("/")[:-1]:
+            cur = cur + "/" + p if cur else p
+            try:
+                os.stat(cur)
+            except OSError:
+                os.mkdir(cur)
+
+    try:
+        import json
+
+        with open("backup_import.json") as f:
+            job = json.load(f)
+
+        os.remove("backup_import.json")
+        done = 0
+
+        for path in job.get("remove") or []:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+        for path in job.get("files") or []:
+            src = "_import/" + path
+            try:
+                os.stat(src)
+            except OSError:
+                continue
+            makedirs(path)
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            os.rename(src, path)
+            done += 1
+
+        print("[BACKUP] zaimportowano plikow:", done)
+
+    except Exception as e:
+        print("[BACKUP] blad importu:", e)
+
+
+_backup_apply()
+gc.collect()
+
 # WebREPL (patrz config.py::WEBREPL_PASSWORD) - uruchamiane TUTAJ, w
 # boot.py, PRZED polaczeniem WiFi (ktore dzieje sie pozniej,
 # synchronicznie i moze dlugo trwac - patrz main.py::boot() ->

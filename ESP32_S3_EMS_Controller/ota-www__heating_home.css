@@ -234,3 +234,7 @@
     .hh-chart-controls { margin-left: 0; width: 100%; }
     .hh-head { flex-wrap: wrap; }
 }
+
+/* zakladka Zapotrzebowanie (www/heating_home.js::renderExplain()) */
+.hh-explain-head { font-weight: 600; margin: 16px 0 0; }
+.hh-explain-sum { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; font-size: 14px; line-height: 1.5; }
