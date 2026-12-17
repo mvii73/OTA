@@ -366,6 +366,13 @@
         var blockActive = !!heater.blocked;
         var blocked = blockActive && (!!heater.on || !!heater.blocked_wanted);
         if (blocked) { h = { key: "blocked", label: "Zablokowany", color: COLOR.yellow }; }
+        // blokada przed taktowaniem (minimalny postoj 15 min, heating_sim 4j): zrodlo ma grzac, ale nie startuje
+        // przed "lock_until" - jak blokada zasobnika: zolty badge "Blokada", zolta krawedz, opis w stopce
+        var LOCK = "Blokada przed taktowaniem";
+        var boilerLock = !boiler.on && !boiler.override && boiler.lock_until ? LOCK + " do " + boiler.lock_until : null;
+        var heaterLock = !blocked && !heater.on && !heater.override && heater.lock_until ? LOCK + " do " + heater.lock_until : null;
+        if (boilerLock) { b = { key: "blocked", label: "Blokada", color: COLOR.yellow }; }
+        if (heaterLock) { h = { key: "blocked", label: "Blokada", color: COLOR.yellow }; }
 
         var flameTxt = boiler.flame == null ? "--" : (boiler.flame ? "WŁ" : "WYŁ");
         var mod = boiler.modulation_read_pct != null ? boiler.modulation_read_pct : boiler.modulation_pct;
@@ -392,14 +399,14 @@
                 // plomieniu i samym kotle; kolor jak listek na panelu (poziom kondensacji z powrotu)
                 gain: boiler.condensation_gain_pct == null ? null : "+" + fmt(boiler.condensation_gain_pct, 0, " %"),
                 gainColor: d.condensation === "high" ? COLOR.green : (d.condensation === "partial" ? COLOR.yellow : COLOR.red),
-                wait: boiler.wait || null
+                wait: boiler.wait || null, lock: boilerLock
             },
             heater: {
                 name: "Dogrzewacz elektryczny", state: h, blocked: blocked, blockActive: blockActive,
                 line1: blocked ? (heater.block_reasons || []).join(", ") : "Moc " + fmt(heater.power_kw, 1, " kW"),
                 draw: powerText(heater.power_w),
                 supply: fmt(heater.supply_c, 1, " °C"), ret: fmt(heater.return_c, 1, " °C"),
-                override: heater.override || null, blockReasons: heater.block_reasons || []
+                override: heater.override || null, blockReasons: heater.block_reasons || [], lock: heaterLock
             },
             pump: { state: pumpState, note: pumpNote, on: pumpState.key === "on", configured: !!pump.configured, draw: powerText(pump.power_w) },
             supply: fmt(d.supply_c, 1, " °C"),
@@ -571,7 +578,7 @@
         var html = "<div class=\"hh-diagram\"><div class=\"hh-left\">";
 
         html += sourceTile({
-            cls: "hh-boiler hh-click", accent: accent(m.boiler.state), attrs: " data-source=\"boiler\"",
+            cls: "hh-boiler hh-click" + (m.boiler.lock ? " hh-source-blocked" : ""), accent: accent(m.boiler.state), attrs: " data-source=\"boiler\"",
             title: "Kocioł gazowy", badge: badge(m.boiler.state),
             rows: kv("Płomień", m.boiler.flame) + kv("Modulacja", m.boiler.mod) + kv("Ciśnienie", m.boiler.pressure) +
                 // DIYLESS podaje z OT tylko temperature wody kotla (bez powrotu) - jeden wiersz
@@ -579,7 +586,8 @@
                 (m.boiler.gain ? kv("Kondensacja", m.boiler.gain, m.boiler.gainColor) : ""),
             img: sourceImg("/img/boiler.png", "", boilerOn, 72, 110),
             // za male zapotrzebowanie, zeby kociol przejal grzanie za zablokowany dogrzewacz
-            foot: m.boiler.wait ? foot("Nie startuje: " + m.boiler.wait, COLOR.yellow) : ""
+            foot: m.boiler.lock ? foot(m.boiler.lock, COLOR.yellow)
+                : m.boiler.wait ? foot("Nie startuje: " + m.boiler.wait, COLOR.yellow) : ""
         });
 
         if (m.gateway) {
@@ -596,11 +604,12 @@
         }
 
         html += sourceTile({
-            cls: "hh-heater hh-click" + (m.heater.blocked ? " hh-source-blocked" : ""), accent: accent(m.heater.state),
+            cls: "hh-heater hh-click" + (m.heater.blocked || m.heater.lock ? " hh-source-blocked" : ""), accent: accent(m.heater.state),
             attrs: " data-source=\"heater\"", title: m.heater.name, badge: badge(m.heater.state),
             rows: kv("Energia", m.heater.draw) + kv("Zasilanie", m.heater.supply) + kv("Powrót", m.heater.ret),
             img: sourceImg("/img/heater.png", "hh-heater-img", heaterOn, 43, 110),
             foot: m.heater.blocked ? foot(m.heater.line1, COLOR.yellow)
+                : m.heater.lock ? foot(m.heater.lock, COLOR.yellow)
                 : m.cheap ? foot(m.cheap, COLOR.green) : ""
         });
         html += sourceTile({
