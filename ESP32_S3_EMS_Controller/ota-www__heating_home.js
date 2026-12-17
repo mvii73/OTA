@@ -207,21 +207,27 @@
         }).join("") + "</span>";
     }
 
-    // opis pod temperatura: "temperatura zadana: 20,0 °C (-0,5)" (w nawiasie temperatura minus zadana)
+    // opis pod temperatura (17.12.2026), w tej kolejnosci:
+    //   "harmonogram: 19,5 °C" - sam harmonogram (zakres teraz albo temperatura domyslna)
+    //   "plan: 19,0 °C" - tylko przy nagrzewaniu planowanym (zadana z krzywej)
+    //   "korekta kolejki: -0,5" / "korekta wygładzania: +0,5" - tylko przy korekcie (nastawa wzgledem tej sprzed korekty)
+    //   "temperatura zadana: 20,0 °C" - nastawa wyslana do glowicy (krok 0,5 C; reczna - nastawa reczna)
     function targetLine(r) {
         // pomieszczenie bez glowicy EMS - bez opisu (pozycje pokretel / otwarcie pokazuja paski grzejnikow)
         if (r.heating == null) { return ""; }
-        var d = r.temp == null || r.target == null ? null : Math.round((r.temp - r.target) * 10) / 10;
-        var none = "";
-        // kolejka dogrzewacza / wylaczenie przeciw taktowaniu: zadana z harmonogramu i zadana obnizona (zawor zamkniety)
-        if (r.schedule_target != null) {
-            var ds = r.temp == null ? null : Math.round((r.temp - r.schedule_target) * 10) / 10;
-            return none + "harmonogram: " + fmt(r.schedule_target, 1, " °C") + (ds == null ? "" : " (" + (ds > 0 ? "+" : "") + fmt(ds, 1) + ")") +
-                "\nzadana: " + fmt(r.target, 1, " °C");
+        // kolejnosc jak w obliczeniu: harmonogram -> plan -> korekta -> nastawa glowicy
+        var lines = [];
+        if (r.schedule_temp != null) { lines.push("harmonogram: " + fmt(r.schedule_temp, 1, " °C")); }
+        // nagrzewanie planowane - zadana z krzywej (przed korekta)
+        if (r.plan_temp != null) { lines.push("plan: " + fmt(r.plan_temp, 1, " °C")); }
+        if (r.correction) {
+            lines.push("korekta " + (r.correction.kind === "queue" ? "kolejki" : "wygładzania") + ": " +
+                (r.correction.c > 0 ? "+" : "") + fmt(r.correction.c, 1));
         }
-        return none + "temperatura zadana: " + fmt(r.target, 1, " °C") + (d == null ? "" : " (" + (d > 0 ? "+" : "") + fmt(d, 1) + ")") +
-            // tryb Away - grzanie tania energia do harmonogramu (ems/cheap_heat.py)
-            (r.charge_to != null ? ", tania energia do " + fmt(r.charge_to, 1, " °C") : "");
+        // tryb Away - grzanie tania energia do harmonogramu (ems/cheap_heat.py)
+        lines.push("temperatura zadana: " + fmt(r.target, 1, " °C") +
+            (r.charge_to != null ? ", tania energia do " + fmt(r.charge_to, 1, " °C") : ""));
+        return lines.join("\n");
     }
 
     // drugi pomiar temperatury (glowny jest w wierszu temperatury): przy temperaturze z czujnika
@@ -414,8 +420,8 @@
             // pod dogrzewaczem i pompa (na telefonie miedzy zrodlami a pomieszczeniami)
             tiles: [
                 ["Zapotrzebowanie", fmt(d.demand_kw, 1, " kW")],
-                // kociol - zadane; sam dogrzewacz - jego prog przerwy
-                ["Zasilanie zadane", fmt(d.supply_target_c, 1, " °C")],
+                // kociol - zadane; sam dogrzewacz - jego prog przerwy (grzeje pelna moca do progu, bez zadanego)
+                [d.supply_target_heater ? "Zasilanie maks." : "Zasilanie zadane", fmt(d.supply_target_c, 1, " °C")],
                 ["Temperatura zewn.", fmt(d.outdoor_c, 1, " °C")],
                 // obliczony przeplyw obiegu CO (ems/heating_control.py::_flow()): dogrzewacz - z bilansu jego
                 // czujnikow, kociol - szacunek z modulacji ("~")
