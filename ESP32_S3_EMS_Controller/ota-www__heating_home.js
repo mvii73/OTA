@@ -1427,11 +1427,17 @@
         var split = counted && b.ch_starts !== undefined && b.ch_starts !== null;
         // podzial CO / CWU - "≈" gdy czesc doby sprzed licznika CWU (v1.0.93, wg przewagi ciepla w slocie)
         var est = b.dhw_estimated ? " ≈" : "";
+        // tylko niezerowe czesci; jedna niezerowa - sama ona z opisem (bez sumy), obie zero - "0"
+        function splitText(ch, dhw, total) {
+            if (!split) { return total; }
+            if (ch && dhw) { return "CO " + ch + " · CWU " + dhw + est + " (razem " + total + ")"; }
+            if (ch) { return "CO " + ch + est; }
+            if (dhw) { return "CWU " + dhw + est; }
+            return "0";
+        }
         var html = reportTable(["Palnik i gaz", "Wartość"], [
-            ["Starty palnika", !counted ? "brak licznika (dzień sprzed v1.0.46)" :
-                (split ? "CO " + b.ch_starts + " · CWU " + b.dhw_starts + est + " (razem " + b.starts + ")" : b.starts)],
-            ["Krótkie cykle (< " + b.short_min + " min)", !counted ? "–" :
-                (split ? "CO " + b.ch_short + " · CWU " + b.dhw_short + est + " (razem " + b.short + ")" : b.short)],
+            ["Starty palnika", !counted ? "brak licznika (dzień sprzed v1.0.46)" : splitText(b.ch_starts, b.dhw_starts, b.starts)],
+            ["Krótkie cykle (< " + b.short_min + " min)", !counted ? "–" : splitText(b.ch_short, b.dhw_short, b.short)],
             ["Czas płomienia", num(b.flame_h, 1) + " h"],
             ["Średni cykl", b.avg_cycle_min !== null ? num(b.avg_cycle_min, 0) + " min" : "–"],
             ["Gaz (CO + CWU)", num(b.gas_kwh, 1) + " kWh · " + num(b.gas_m3, 2) + " m³ · " + num(b.gas_pln, 2) + " zł"]
@@ -1691,4 +1697,50 @@
     window.__heatingHome = { heatingModel: heatingModel, waterModel: waterModel, heatingHtml: heatingHtml, planTable: planTable, valveBars: valveBars, pumpState: pumpState, targetText: targetText };
 
     if (document.readyState === "loading") { document.addEventListener("DOMContentLoaded", init); } else { init(); }
+})();
+
+// Alerty-notyfikacje na gorze ekranu (#notifications, www/layout.py::notifications_html()) - jak na
+// Pulpicie (www/dashboard.js): "×" zamyka alert wszedzie (POST /notifications/dismiss - wpis dziennika,
+// takze Pulpit i wyswietlacz), nowe co POLL_MS (GET /notifications?page=heating), nie przy ukrytej karcie.
+(function () {
+
+    var POLL_MS = 60000;
+    var box = document.getElementById("notifications");
+    var closing = false;
+
+    if (!box) { return; }
+
+    function show(html) {
+        if (box.innerHTML !== html) { box.innerHTML = html; }
+    }
+
+    setInterval(function () {
+        if (document.hidden || closing) { return; }
+        fetch("/notifications?page=heating")
+            .then(function (r) { return r.json(); })
+            .then(function (res) { if (!closing && typeof res.html === "string") { show(res.html); } })
+            .catch(function () {});
+    }, POLL_MS);
+
+    box.addEventListener("click", function (e) {
+        var button = e.target.closest("[data-notification-close]");
+        if (!button || button.disabled) { return; }
+        button.disabled = true;
+        closing = true;
+        fetch("/notifications/dismiss", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                nid: Number(button.getAttribute("data-notification-close")),
+                mute: button.hasAttribute("data-notification-mute")
+            })
+        })
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+                closing = false;
+                if (typeof res.html !== "string") { throw new Error("brak html"); }
+                show(res.html);
+            })
+            .catch(function () { closing = false; button.disabled = false; });
+    });
 })();

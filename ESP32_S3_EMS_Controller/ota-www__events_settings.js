@@ -50,6 +50,18 @@
             ". Przy każdym rodzaju - ile wpisów dokłada i jaką część dziennika zajmuje.</div>";
         var group = null;
 
+        // alerty "nie odpowiada" (termostaty, czujniki, urzadzenia) - zapisywane zawsze, pokazywane wg flag
+        var off = res.offline_alerts || {};
+        html += "<div class=\"settings-panel-title\" style=\"margin-top:14px; font-size:13px\">Alerty „nie odpowiada” " +
+            "(termostaty, czujniki, urządzenia)</div><div class=\"settings-hint\">Alert zapisuje się w dzienniku zawsze - " +
+            "tu decydujesz, czy pokazywać kafel. Zamknięcie kafla („×”) zamyka go wszędzie.</div>";
+        [["web", "Pokazuj w panelu WWW (Pulpit, Ogrzewanie mieszkania)"], ["display", "Pokazuj na wyświetlaczu"]].forEach(function (o) {
+            var id = "ev-offline-" + o[0];
+            html += "<div class=\"settings-row\"><div class=\"settings-row-text\"><label for=\"" + id + "\">" + o[1] +
+                "</label></div><input type=\"checkbox\" id=\"" + id + "\" data-offline=\"" + o[0] + "\"" +
+                (off[o[0]] ? " checked" : "") + "></div>";
+        });
+
         types.forEach(function (t) {
             if (t.category !== group) {
                 group = t.category;
@@ -78,6 +90,10 @@
         Array.prototype.forEach.call(listEl.querySelectorAll("[data-type]"), function (box) {
             if (!box.checked) { disabled.push(box.getAttribute("data-type")); }
         });
+        var offline = {};
+        Array.prototype.forEach.call(listEl.querySelectorAll("[data-offline]"), function (box) {
+            offline[box.getAttribute("data-offline")] = box.checked;
+        });
 
         saveBtn.disabled = true;
         setStatus("Zapisywanie…");
@@ -85,7 +101,7 @@
         fetch("/report/events/settings", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ disabled: disabled })
+            body: JSON.stringify({ disabled: disabled, offline_alerts: offline })
         }).then(function (r) { return r.json(); }).then(function (res) {
             saveBtn.disabled = false;
             if (res.error) {
