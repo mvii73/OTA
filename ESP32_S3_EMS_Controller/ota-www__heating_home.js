@@ -1424,17 +1424,29 @@
 
         var b = d.burner, s = d.sources, sup = d.supply, lim = d.limits;
         var counted = b.starts !== null;
+        var split = counted && b.ch_starts !== undefined && b.ch_starts !== null;
+        // podzial CO / CWU - "≈" gdy czesc doby sprzed licznika CWU (v1.0.93, wg przewagi ciepla w slocie)
+        var est = b.dhw_estimated ? " ≈" : "";
         var html = reportTable(["Palnik i gaz", "Wartość"], [
-            ["Starty palnika", counted ? b.starts : "brak licznika (dzień sprzed v1.0.46)"],
-            ["Krótkie cykle (< " + b.short_min + " min)", counted ? b.short : "–"],
+            ["Starty palnika", !counted ? "brak licznika (dzień sprzed v1.0.46)" :
+                (split ? "CO " + b.ch_starts + " · CWU " + b.dhw_starts + est + " (razem " + b.starts + ")" : b.starts)],
+            ["Krótkie cykle (< " + b.short_min + " min)", !counted ? "–" :
+                (split ? "CO " + b.ch_short + " · CWU " + b.dhw_short + est + " (razem " + b.short + ")" : b.short)],
             ["Czas płomienia", num(b.flame_h, 1) + " h"],
             ["Średni cykl", b.avg_cycle_min !== null ? num(b.avg_cycle_min, 0) + " min" : "–"],
             ["Gaz (CO + CWU)", num(b.gas_kwh, 1) + " kWh · " + num(b.gas_m3, 2) + " m³ · " + num(b.gas_pln, 2) + " zł"]
         ]);
         if (counted && b.starts_by_hour) {
             var busy = [];
-            b.starts_by_hour.forEach(function (c, h) { if (c) { busy.push((h < 10 ? "0" : "") + h + ":00 – " + c); } });
-            html += '<div class="settings-hint" style="padding-top:6px">Starty wg godzin: ' + (busy.length ? busy.join(", ") : "brak") + '</div>';
+            b.starts_by_hour.forEach(function (c, h) {
+                if (!c) { return; }
+                var w = split && b.dhw_starts_by_hour ? b.dhw_starts_by_hour[h] : 0, parts = [];
+                if (c - w) { parts.push(split ? "CO " + (c - w) : String(c)); }
+                if (w) { parts.push("CWU " + w); }
+                busy.push((h < 10 ? "0" : "") + h + ":00 – " + parts.join(" + "));
+            });
+            html += '<div class="settings-hint" style="padding-top:6px">Starty wg godzin: ' + (busy.length ? busy.join(", ") : "brak") +
+                (b.dhw_estimated ? " (≈ podział CO/CWU szacowany dla części doby sprzed v1.0.93)" : "") + '</div>';
         }
         var srcRows = [
             ["Kocioł gazowy", num(s.boiler_h, 1) + " h"],
