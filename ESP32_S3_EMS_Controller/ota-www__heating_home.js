@@ -1598,7 +1598,9 @@
             html += '<div>Krzywa grzewcza (najwyższa zadana): <b>' + num(sup.curve_c, 1) + ' °C</b></div>' +
                 '<div>Progi kondensacji - zasilanie ' + caps.map(function (c) { return num(c, 1) + ' °C'; }).join(" / ") +
                 ' (różnica zasilanie-powrót ' + (dt ? num(dt, 1) + ' K z pomiaru' : '6 K domyślnie') +
-                '); dopalanie bierze pierwszy co najmniej 2 °C nad krzywą pomieszczenia, inaczej szybkie dogrzewanie</div>';
+                '); dopalanie bierze pierwszy co najmniej 2 °C nad krzywą pomieszczenia, inaczej szybkie dogrzewanie; zasilanie pomieszczenia najwyżej krzywa + ' +
+                num(sup.fast_over_curve_c, 0) + ' K</div>' +
+                (sup.soft_until ? '<div>Łagodny start kotła do ' + esc(sup.soft_until) + ' - zasilanie najwyżej z krzywej</div>' : '');
             if ((sup.rooms || []).length) {
                 html += reportTable(["Pomieszczenie", "Tryb", "Zasilanie"], sup.rooms.map(function (r) {
                     return [esc(r.name), SUPPLY_MODES[r.mode] || esc(r.mode),
