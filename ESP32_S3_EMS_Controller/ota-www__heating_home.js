@@ -363,14 +363,18 @@
         // blokada liczy sie tylko, gdy sterownik chce wlaczyc dogrzewacz (grzeje albo powinien -
         // "blocked_wanted"): badge "Zablokowany" i lewa krawedz na zolto, powod pod spodem; blokada
         // dogrzewacza, ktory i tak nie ma grzac, nic nie mowi - zwykle "Wyłączony"
-        var blockActive = !!heater.blocked;
+        // minimalny SOC (heating_sim 4a): dogrzewacz WYLACZONY, nie zablokowany - "Wyłączony" z powodem w stopce,
+        // bez blokad (zasobnik itd. nic wtedy nie znaczy)
+        var disabled = heater.disabled ? "Wyłączony - minimum SOC (" + heater.disabled + ")" : null;
+        var blockActive = !disabled && !!heater.blocked;
         var blocked = blockActive && (!!heater.on || !!heater.blocked_wanted);
         if (blocked) { h = { key: "blocked", label: "Zablokowany", color: COLOR.yellow }; }
+        if (disabled) { h = { key: "off", label: "Wyłączony", color: COLOR.muted }; }
         // blokada przed taktowaniem (minimalny postoj 15 min, heating_sim 4j): zrodlo ma grzac, ale nie startuje
         // przed "lock_until" - jak blokada zasobnika: zolty badge "Blokada", zolta krawedz, opis w stopce
         var LOCK = "Blokada przed taktowaniem";
         var boilerLock = !boiler.on && !boiler.override && boiler.lock_until ? LOCK + " do " + boiler.lock_until : null;
-        var heaterLock = !blocked && !heater.on && !heater.override && heater.lock_until ? LOCK + " do " + heater.lock_until : null;
+        var heaterLock = !blocked && !disabled && !heater.on && !heater.override && heater.lock_until ? LOCK + " do " + heater.lock_until : null;
         if (boilerLock) { b = { key: "blocked", label: "Blokada", color: COLOR.yellow }; }
         if (heaterLock) { h = { key: "blocked", label: "Blokada", color: COLOR.yellow }; }
 
@@ -406,7 +410,8 @@
                 line1: blocked ? (heater.block_reasons || []).join(", ") : "Moc " + fmt(heater.power_kw, 1, " kW"),
                 draw: powerText(heater.power_w),
                 supply: fmt(heater.supply_c, 1, " °C"), ret: fmt(heater.return_c, 1, " °C"),
-                override: heater.override || null, blockReasons: heater.block_reasons || [], lock: heaterLock
+                override: heater.override || null, blockReasons: heater.block_reasons || [], lock: heaterLock,
+                disabled: disabled
             },
             pump: { state: pumpState, note: pumpNote, on: pumpState.key === "on", configured: !!pump.configured, draw: powerText(pump.power_w) },
             supply: fmt(d.supply_c, 1, " °C"),
@@ -608,7 +613,8 @@
             attrs: " data-source=\"heater\"", title: m.heater.name, badge: badge(m.heater.state),
             rows: kv("Energia", m.heater.draw) + kv("Zasilanie", m.heater.supply) + kv("Powrót", m.heater.ret),
             img: sourceImg("/img/heater.png", "hh-heater-img", heaterOn, 43, 110),
-            foot: m.heater.blocked ? foot(m.heater.line1, COLOR.yellow)
+            foot: m.heater.disabled ? foot(m.heater.disabled, COLOR.yellow)
+                : m.heater.blocked ? foot(m.heater.line1, COLOR.yellow)
                 : m.heater.lock ? foot(m.heater.lock, COLOR.yellow)
                 : m.cheap ? foot(m.cheap, COLOR.green) : ""
         });
@@ -780,7 +786,8 @@
 
     function sourcePopup(source, m) {
         var s = m[source], name = source === "boiler" ? "Kocioł gazowy" : s.name;
-        var info = source === "heater" && s.blockActive ? "<p class=\"hh-warn\">Zablokowany: " + esc(s.blockReasons.join(", ")) + ". Blokada wygrywa z wymuszeniem.</p>" : "";
+        var info = source === "heater" && s.disabled ? "<p class=\"hh-warn\">" + esc(s.disabled) + ". Wymuszenie nie włączy dogrzewacza.</p>"
+            : source === "heater" && s.blockActive ? "<p class=\"hh-warn\">Zablokowany: " + esc(s.blockReasons.join(", ")) + ". Blokada wygrywa z wymuszeniem.</p>" : "";
         openPopup("<h3>" + esc(name) + "</h3>" + info +
             "<div class=\"hh-stepper\"><button type=\"button\" class=\"hh-btn\" data-step=\"-0.5\">−</button><span id=\"hh-set\" data-v=\"2\" data-min=\"0.5\" data-max=\"12\" data-unit=\" h\">2,0 h</span>" +
             "<button type=\"button\" class=\"hh-btn\" data-step=\"0.5\">+</button></div>" +
@@ -1579,6 +1586,7 @@
             num(d.free_kw, 2) + ' kW</b>' + (free.length ? ' (' + free.map(function (f) { return esc(f.name) + " " + num(f.kw, 2); }).join(", ") + ')' : '') +
             ' = <b>' + num(d.demand_kw, 2) + ' kW</b></div>' +
             '<div>Czekające w kolejce: ' + num(ex.queued_kw, 2) + ' kW · próg startu kotła ' + num(ex.start_kw, 1) + ' kW, wyłączenia ' + num(ex.stop_kw, 1) + ' kW</div>' +
+            (ex.heater_disabled ? '<div>Dogrzewacz wyłączony - minimum SOC (' + esc(ex.heater_disabled) + ')' + (ex.strategy !== "heater_only" ? ': decyzje jak w trybie Tylko kocioł' : '') + '</div>' : '') +
             (ex.heater_blocked ? '<div>Dogrzewacz zablokowany' + (block && (block.reason || block.text) ? ': ' + esc(block.reason || block.text) : '') + '</div>' : '') +
             '<div>Decyzja: ' + ((ex.trail || []).length ? ex.trail.map(esc).join(" → ") : "–") + '</div>' +
             (d.handover ? '<div>Przekazanie dogrzewaczowi: ' + esc(d.handover) + '</div>' : '') +
