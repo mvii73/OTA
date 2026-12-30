@@ -1612,6 +1612,7 @@
                 num(sup.heater_stop_c, 0) + ' °C</b> (wcześniej kandydaci), start po spadku do ' + num(sup.heater_restart_c, 0) + ' °C</div>' +
                 '<div>Krzywa grzewcza (dla kotła przy przejęciu): ' + num(sup.heater_curve_c, 1) + ' °C</div>';
         }
+        if (sup.flame_hold_c != null) { html += '<div>Podtrzymanie płomienia: zadana nie niżej niż woda w kotle − 3 K (' + num(sup.flame_hold_c, 1) + ' °C)</div>'; }
         html += '<div>Przed ogranicznikiem szybkości zmian ' + num(sup.before_ramp_c, 1) + ' °C → zadane <b>' + num(sup.final_c, 1) + ' °C</b>' +
             ' (granice ' + num(sup.min_c, 0) + '–' + num(sup.max_c, 0) + ' °C) · teraz zasilanie ' + num(d.supply_c, 1) + ' °C, powrót ' + num(d.return_c, 1) + ' °C</div></div>';
         box.innerHTML = html;
