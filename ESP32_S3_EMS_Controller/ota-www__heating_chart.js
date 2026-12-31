@@ -28,8 +28,6 @@
     // jednostki osi: c - autoskala jak temperatury, pct - 0-100, kw/n - od zera do szczytu
     var UNITS = { c: "°C", pct: "%", kw: "kW", n: "" };
 
-    var REF_PREFIX = "ref:";
-
     // katalog wartosci (grupy listy wyboru): [klucz serii z historii, nazwa, kolor, przerywana?, jednostka
     // | "state", krotka etykieta paska stanu (miesci sie w PAD_L)]
     var GROUPS = [
@@ -53,17 +51,6 @@
             ["outdoor_c", "temperatura zewnętrzna", "#0891b2", false, "c"],
             ["room_temp_c", "średnia temperatura pomieszczeń", "#16a34a", false, "c"],
             ["rooms_calling", "liczba grzejących pomieszczeń", "#475569", false, "n"]
-        ] },
-        // linie odniesienia: stala wartosc z konfiguracji (data.refs z GET /heating/history,
-        // ems/heating_control.py::_chart_refs()) - pozioma przerywana na calej szerokosci panelu
-        { title: "Linie odniesienia", items: [
-            [REF_PREFIX + "boiler_min_kw", "minimalna moc kotła", "#dc2626", true, "kw"],
-            [REF_PREFIX + "boiler_max_kw", "maksymalna moc kotła", "#991b1b", true, "kw"],
-            [REF_PREFIX + "heater_power_kw", "moc dogrzewacza", "#16a34a", true, "kw"],
-            [REF_PREFIX + "boiler_start_kw", "próg startu kotła (zapotrzebowanie)", "#ea580c", true, "kw"],
-            [REF_PREFIX + "boiler_stop_kw", "próg wyłączenia kotła (zapotrzebowanie)", "#0f766e", true, "kw"],
-            [REF_PREFIX + "supply_max_c", "maksymalne zasilanie (krzywa)", "#dc2626", true, "c"],
-            [REF_PREFIX + "heater_supply_stop_c", "próg przerwy dogrzewacza (zasilanie)", "#f97316", true, "c"]
         ] }
     ];
 
@@ -262,14 +249,7 @@
             }
 
             var item = ITEMS[key];
-            if (item && key.indexOf(REF_PREFIX) === 0) {
-                var ref = data.refs && data.refs[key.slice(REF_PREFIX.length)];
-                if (typeof ref === "number") {
-                    var unitText = UNITS[item[4]] ? " " + UNITS[item[4]] : "";
-                    add({ key: key, values: [ref], ref: ref, label: item[1] + " (" + String(ref).replace(".", ",") + unitText + ")",
-                          color: item[2], dashed: true, unit: item[4] });
-                }
-            } else if (item) {
+            if (item) {
                 add({ key: key, values: seriesValues(data, key), label: item[1], color: item[2], dashed: item[3], unit: item[4], short: item[5] });
             }
         });
@@ -317,13 +297,6 @@
 
             // pierwsza linia rysowana na koncu (na wierzchu); linie cienkie (1,1 px), przerywane 1,3 px
             lines.slice().reverse().forEach(function (l) {
-                if (l.ref !== undefined) {
-                    // linia odniesienia: pozioma na calej szerokosci, kreski dluzsze niz u serii przerywanych
-                    var y = yOf(l.ref).toFixed(1);
-                    svg += '<line x1="' + PAD_L + '" x2="' + (W - PAD_R) + '" y1="' + y + '" y2="' + y + '" stroke="' + l.color +
-                        '" stroke-width="1.2" stroke-dasharray="8 5"><title>' + l.label + '</title></line>';
-                    return;
-                }
                 svg += '<path d="' + path(data.t, l.values, xOf, yOf) + '" fill="none" stroke="' + l.color +
                     '" stroke-width="' + (l.dashed ? 1.3 : 1.1) + '"' + (l.dashed ? ' stroke-dasharray="5 4"' : "") + '/>';
             });

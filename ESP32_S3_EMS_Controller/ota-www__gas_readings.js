@@ -1,6 +1,6 @@
 // Odczyty licznikow (www/gas_readings.py): dwie listy w tym samym ukladzie - tabela z przyciskami
 // Edytuj / Usun w wierszu, pod nia przycisk dodawania; wartosci (nowy wpis i edycja) w oknie popup:
-//  - stany licznika gazu (GET/POST /report/gas/readings - GET lekki, bez liczenia raportu /report/gas),
+//  - stany licznika gazu (GET /report/gas - "comparison.readings", POST /report/gas/readings),
 //  - salda depozytu prosumenckiego na koniec miesiaca (GET/POST /report/energy/settlement/deposit).
 (function () {
 
@@ -147,7 +147,7 @@
         missing: "Podaj datę i stan licznika.",
         saved: "Dodano odczyt",
         load: function () {
-            return api("/report/gas/readings").then(function (d) { return (d.readings || []).slice().reverse(); });
+            return api("/report/gas").then(function (d) { return d.comparison.readings.slice().reverse(); });
         },
         label: function (r) { return r.at; },
         value: function (r) { return num(r.m3, 3); },
